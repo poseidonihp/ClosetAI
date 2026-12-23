@@ -16,10 +16,24 @@ describe('isImmutableAsset', () => {
     expect(isImmutableAsset('/dist/styles-6TNTPQGH.css')).toBe(true);
   });
 
+  it('reconoce el hash base64url de los chunks que optimiza Angular 22', () => {
+    expect(isImmutableAsset('/dist/chunk-CBUGq_xh.js')).toBe(true);
+    expect(isImmutableAsset('/dist/chunk-no-_CaqE.js')).toBe(true);
+    expect(isImmutableAsset('C:\\dist\\browser\\chunk-DTEdzYV-.js')).toBe(true);
+  });
+
+  it('no toma por hash un chunk con otra longitud o sin separador', () => {
+    expect(isImmutableAsset('/dist/chunk-corto.js')).toBe(false);
+    expect(isImmutableAsset('/dist/chunk-CBUGq_xhX.js')).toBe(false);
+    expect(isImmutableAsset('/dist/mychunk-CBUGq_xh.js')).toBe(false);
+  });
+
   it('no marca inmutable el índice ni los archivos del service worker', () => {
     expect(isImmutableAsset('/dist/index.html')).toBe(false);
     expect(isImmutableAsset('/dist/ngsw.json')).toBe(false);
     expect(isImmutableAsset('/dist/ngsw-worker.js')).toBe(false);
+    expect(isImmutableAsset('/dist/safety-worker.js')).toBe(false);
+    expect(isImmutableAsset('/dist/worker-basic.min.js')).toBe(false);
   });
 
   it('no confunde un nombre con guiones con un hash', () => {

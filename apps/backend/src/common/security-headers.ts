@@ -12,7 +12,7 @@
 export const contentSecurityPolicyDirectives = {
   defaultSrc: ["'self'"],
   connectSrc: ["'self'"],
- imgSrc: ["'self'", 'data:', 'blob:'],
+  imgSrc: ["'self'", 'data:', 'blob:'],
   fontSrc: ["'self'", 'https://fonts.gstatic.com'],
   styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
   scriptSrc: ["'self'"],

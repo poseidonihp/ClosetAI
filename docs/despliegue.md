@@ -28,7 +28,7 @@ repiten aquí.
 
 | Pieza                    | Cómo                                                                    |
 | ------------------------ | ----------------------------------------------------------------------- |
-| Node 22+                 | Instalador oficial, **para todos los usuarios** (ver nota del servicio) |
+| Node 22.22.3+ o 24.15+   | Instalador oficial, **para todos los usuarios** (ver nota del servicio) |
 | pnpm 11+                 | `npm install -g pnpm`                                                   |
 | PostgreSQL 16+           | Instalador oficial; deja `pg_dump`, `pg_restore` y `psql` en el PATH    |
 | Git                      | Para `deploy.ps1`                                                       |

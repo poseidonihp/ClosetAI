@@ -30,7 +30,7 @@ if (-not (Test-Path $startScript)) {
 # ahora la ruta completa de node y se guarda en la acción.
 $node = Get-Command node -ErrorAction SilentlyContinue
 if ($null -eq $node) {
-  throw 'No se encontró node en el PATH. Instala Node 22+ para todos los usuarios.'
+  throw 'No se encontró node en el PATH. Instala Node 22.22.3+ o 24.15+ para todos los usuarios.'
 }
 Write-Host "Node encontrado en $($node.Source)"
 if ($RunAsUser -eq 'SYSTEM' -and $node.Source -like "$env:LOCALAPPDATA*") {

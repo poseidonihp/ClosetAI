@@ -23,6 +23,8 @@ const immutableCacheControl = `public, max-age=${secondsPerYear}, immutable`;
 export const revalidateCacheControl = 'no-cache';
 export const htmlContentType = 'text/html; charset=utf-8';
 const hashedFileNamePattern = /-[A-Z0-9]{8,}\.[a-z0-9]+$/;
+// Chunk del optimizador de Angular 22: hash base64url de ocho caracteres.
+const optimizedChunkFileNamePattern = /[\\/]chunk-[A-Za-z0-9_-]{8}\.js$/;
 
 /**
  * Indica si el archivo lleva hash de contenido y puede cachearse para siempre.
@@ -30,7 +32,7 @@ const hashedFileNamePattern = /-[A-Z0-9]{8,}\.[a-z0-9]+$/;
  * @returns {boolean}
  */
 export function isImmutableAsset(filePath: string): boolean {
-  return hashedFileNamePattern.test(filePath);
+  return hashedFileNamePattern.test(filePath) || optimizedChunkFileNamePattern.test(filePath);
 }
 
 /**

@@ -43,7 +43,7 @@ La tabla de seguimiento vive en [plan.md](plan.md) y es la que manda.
 
 | Capa       | Tecnología                                         |
 | ---------- | -------------------------------------------------- |
-| Frontend   | Angular 21 standalone **zoneless** + Tailwind 4    |
+| Frontend   | Angular 22 standalone **zoneless** + Tailwind 4    |
 | Backend    | NestJS 10 + Fastify 4, Zod 3 de punta a punta      |
 | Datos      | PostgreSQL + Prisma 6                              |
 | Compartido | `@closetai/shared-types` — esquemas Zod front/back |
@@ -51,7 +51,7 @@ La tabla de seguimiento vive en [plan.md](plan.md) y es la que manda.
 
 ## Puesta en marcha
 
-Necesitas **Node 22+**, **pnpm 11+** y un PostgreSQL accesible.
+Necesitas **Node 22.22.3+ o 24.15+**, **pnpm 11+** y un PostgreSQL accesible.
 
 ```bash
 pnpm install
@@ -101,7 +101,8 @@ Decisiones que están en el código, no sólo en la intención:
 
 ## Documentación
 
-- [CLAUDE.md](CLAUDE.md) — arquitectura, comandos, convenciones y trampas conocidas.
+- [CLAUDE.md](CLAUDE.md) — comandos, convenciones, reglas generales y trampas conocidas.
+- [docs/arquitectura.md](docs/arquitectura.md) — decisiones de diseño de cada módulo.
 - [plan.md](plan.md) — plan por fases, modelo de datos y diseño del motor.
 - [docs/despliegue.md](docs/despliegue.md) — puesta en marcha en un mini PC con
   Windows y Cloudflare Tunnel, con copias de seguridad y restauración probada.

@@ -213,11 +213,7 @@ export class GarmentDialogComponent implements OnInit {
     return this.mode() === 'CANDIDATE' ? '¿Me lo compro?' : 'Tu clóset';
   });
 
-  /**
-   * Qué está pasando mientras se etiqueta. Son los dos pasos reales: no hay
-   * porcentaje que enseñar porque `withFetch()` no emite progreso de subida y
-   * la llamada al modelo es una sola petición.
-   */
+  /** Pasos reales: fetch no emite progreso de subida y el modelo es una sola petición. */
   protected readonly taggingLabel = computed(() => {
     if (this._taggingStep() !== 'uploading') {
       return 'Analizando la foto…';
