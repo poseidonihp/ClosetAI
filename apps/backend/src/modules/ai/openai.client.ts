@@ -264,7 +264,8 @@ export class OpenAiClient {
       request.images.map(image => toFile(image.buffer, image.filename, { type: image.mimeType })),
     );
 
-    let response: ImagesResponse;
+    // El SDK devuelve `undefined` si el cuerpo llega vacío, aunque su tipo no lo diga.
+    let response: ImagesResponse | undefined;
     let providerRequestId: string | null;
     try {
       const raw = await client.images
@@ -292,8 +293,8 @@ export class OpenAiClient {
       throw this._toProviderError(error);
     }
 
-    const base64 = response.data?.[0]?.b64_json;
-    if (!base64) {
+    const base64 = response?.data?.[0]?.b64_json;
+    if (!response || !base64) {
       throw new AiProviderError('invalid-output', emptyImageMessage, true, providerRequestId);
     }
 
