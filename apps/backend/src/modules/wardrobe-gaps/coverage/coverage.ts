@@ -7,13 +7,14 @@ import {
   type ColorFamily,
   type CoverageColor,
   type CoverageSlot,
+  type GapHypothesis,
   type Garment,
   type WardrobeCoverage,
 } from '@closetai/shared-types';
 import { splitEligibility } from '../../stylist/engine/garment-rules';
 import { maxCoverageColors } from './coverage.constants';
 import type { ICoverageInput, ICoverageResult, IScenarioRun } from './coverage.types';
-import { allowedColors, buildHypotheses } from './hypotheses';
+import { allowedColors, buildHypotheses, essentialNeeds } from './hypotheses';
 import { runScenario } from './scenario-runner';
 import { buildScenarios } from './scenarios';
 
@@ -26,7 +27,11 @@ import { buildScenarios } from './scenarios';
  */
 
 const coveredNote =
-  'Tu clóset cubre todos los escenarios que se han evaluado y ninguna prenda suelta desbloquearía conjuntos nuevos. No hay nada que comprar por ahora.';
+  'Tu clóset cubre todos los escenarios que se han evaluado, con prendas en todas las formalidades que piden tus estilos. No hay nada que comprar por ahora.';
+const onlyUpgradesNote =
+  'Ya puedes vestirte para todo lo que se ha evaluado. Lo que sigue no es urgente: te daría más opciones.';
+const nothingLeftNote =
+  'Tu clóset todavía no cubre del todo los escenarios que se han evaluado, pero no hay más prendas que proponerte: descartaste las que faltan o son de un tipo que evitas.';
 const emptyClosetNote =
   'Con las prendas confirmadas no se puede armar ningún conjunto. Un look necesita parte de arriba, parte de abajo y calzado, o una prenda entera con calzado.';
 const noColorNote =
@@ -49,9 +54,9 @@ export function analyzeCoverage(input: ICoverageInput): ICoverageResult {
   const hypotheses =
     allowedColors(input.profile.avoidedColors).length === 0
       ? []
-      : buildHypotheses({ input, runs });
+      : buildHypotheses({ slots: coverage.slots, input, runs });
 
-  return { coverage, hypotheses, note: toNote(input, coverage, hypotheses.length) };
+  return { note: toNote(input, runs, coverage, hypotheses), coverage, hypotheses };
 }
 
 /**
@@ -114,8 +119,24 @@ function toSlots(garments: readonly Garment[], eligible: readonly Garment[]): Co
       totalCount: garments.filter(garment => garment.slot === slot).length,
       minFormality: formalities.length === 0 ? null : Math.min(...formalities),
       maxFormality: formalities.length === 0 ? null : Math.max(...formalities),
+      typeNames: toTypeNames(available),
     };
   });
+}
+
+/**
+ * Tipos de prenda de un slot, del más repetido al menos.
+ * @param {readonly Garment[]} garments - Prendas disponibles del slot.
+ * @returns {string[]}
+ */
+function toTypeNames(garments: readonly Garment[]): string[] {
+  const counts = new Map<string, number>();
+  for (const garment of garments) {
+    counts.set(garment.garmentTypeName, (counts.get(garment.garmentTypeName) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((first, second) => second[1] - first[1])
+    .map(([typeName]) => typeName);
 }
 
 /**
@@ -145,20 +166,22 @@ function toColors(eligible: readonly Garment[]): CoverageColor[] {
 /**
  * Qué contar cuando no hay brechas que proponer, o qué matiza a las que hay.
  * @param {ICoverageInput} input - Clóset y perfil.
+ * @param {readonly IScenarioRun[]} runs - Escenarios ya evaluados.
  * @param {WardrobeCoverage} coverage - Matriz ya calculada.
- * @param {number} hypothesisCount - Prendas hipotéticas que sobrevivieron.
+ * @param {readonly GapHypothesis[]} hypotheses - Prendas hipotéticas que sobrevivieron.
  * @returns {string | null}
  */
 function toNote(
   input: ICoverageInput,
+  runs: readonly IScenarioRun[],
   coverage: WardrobeCoverage,
-  hypothesisCount: number,
+  hypotheses: readonly GapHypothesis[],
 ): string | null {
   if (allowedColors(input.profile.avoidedColors).length === 0) {
     return noColorNote;
   }
   const pending = input.garments.some(garment => garment.taggingStatus === 'SUGGESTED');
-  const base = toBaseNote(coverage, hypothesisCount);
+  const base = toBaseNote(runs, coverage, hypotheses);
   if (!pending) {
     return base;
   }
@@ -167,13 +190,24 @@ function toNote(
 
 /**
  * Lo que hay que contar del clóset, antes de añadirle avisos.
+ * @remarks Que no quede una prenda que proponer no significa que no falte nada.
+ * @param {readonly IScenarioRun[]} runs - Escenarios ya evaluados.
  * @param {WardrobeCoverage} coverage - Matriz ya calculada.
- * @param {number} hypothesisCount - Prendas hipotéticas que sobrevivieron.
+ * @param {readonly GapHypothesis[]} hypotheses - Prendas hipotéticas que sobrevivieron.
  * @returns {string | null}
  */
-function toBaseNote(coverage: WardrobeCoverage, hypothesisCount: number): string | null {
+function toBaseNote(
+  runs: readonly IScenarioRun[],
+  coverage: WardrobeCoverage,
+  hypotheses: readonly GapHypothesis[],
+): string | null {
   if (coverage.distinctOutfits === 0) {
     return emptyClosetNote;
   }
-  return hypothesisCount === 0 ? coveredNote : null;
+  const isCovered = essentialNeeds(runs).length === 0;
+  if (hypotheses.length === 0) {
+    return isCovered ? coveredNote : nothingLeftNote;
+  }
+  const hasOnlyUpgrades = hypotheses.every(hypothesis => hypothesis.necessity === 'UPGRADE');
+  return isCovered && hasOnlyUpgrades ? onlyUpgradesNote : null;
 }

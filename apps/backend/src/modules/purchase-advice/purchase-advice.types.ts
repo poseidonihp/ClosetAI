@@ -13,7 +13,11 @@ import type {
   StyleProfile,
 } from '@closetai/shared-types';
 import type { IGarmentImpact } from '../wardrobe-gaps/coverage/measure';
-import type { IAdvicePromptGap, IAdvicePromptGarment } from './llm/advice.prompt.v2';
+import type {
+  IAdvicePromptGap,
+  IAdvicePromptGarment,
+  IAdvicePromptOutfit,
+} from './llm/advice.prompt.v3';
 import type { IAdviceImage, IAdviceResult } from './llm/advice.types';
 
 /**
@@ -100,6 +104,7 @@ export interface IMeasurementContext {
 /** Prendas propias numeradas para el prompt, con el mapa que las resuelve. */
 export interface IPromptGarments {
   garments: IAdvicePromptGarment[];
+  bestOutfit: IAdvicePromptOutfit | null;
   byShortId: Map<string, Garment>;
 }
 
@@ -112,6 +117,7 @@ export interface IPromptGaps {
 /** Todo lo que se le enseña al modelo, ya numerado y leído de almacenamiento. */
 export interface IAdviceCallParts {
   pairedGarments: readonly IAdvicePromptGarment[];
+  bestOutfit: IAdvicePromptOutfit | null;
   openGaps: readonly IAdvicePromptGap[];
   images: readonly IAdviceImage[];
 }

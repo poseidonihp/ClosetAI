@@ -14,6 +14,7 @@ export interface IAssembledGap {
 export interface IGapAssemblyResult {
   accepted: IAssembledGap[];
   discarded: string[];
+  note: string | null;
 }
 
 /** Lo que devuelve el análisis: la respuesta validada más los datos de consumo. */

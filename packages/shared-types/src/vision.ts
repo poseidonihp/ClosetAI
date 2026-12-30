@@ -19,7 +19,7 @@ import {
 /**
  * Contrato del etiquetado por visión (Fase 3).
  */
-export const visionTaggingVersion = 'vision-v4';
+export const visionTaggingVersion = 'vision-v5';
 
 /**
  * Fotos que se le mandan al modelo por prenda, empezando por la portada.

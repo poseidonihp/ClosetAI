@@ -45,10 +45,11 @@ import { engineVersion } from '../stylist/engine/engine.constants';
 import { evaluatePurchase } from './evaluation';
 import { AdviceLlmService } from './llm/advice-llm.service';
 import { assembleAdvice } from './llm/advice-assembly';
+import type { IAdvicePromptOutfit } from './llm/advice.prompt.v3';
 import type { IAdviceImage, IAdviceResult } from './llm/advice.types';
+import { replaceShortIds } from '../../common/short-ids';
 import {
   maxListedCandidates,
-  maxPairedGarmentsInEnum,
   purchaseGapShortIdPrefix,
   purchaseGarmentShortIdPrefix,
   purchaseSignatureLength,
@@ -196,6 +197,7 @@ export class PurchaseAdviceService {
       images,
       openGaps: gaps.gaps,
       pairedGarments: prompt.garments,
+      bestOutfit: prompt.bestOutfit,
     });
     const costUsd = await this._settle(userId, job, llmResult);
 
@@ -383,13 +385,15 @@ export class PurchaseAdviceService {
     }
     return {
       unlockedOutfitsEstimate: impact.unlockedOutfitsEstimate,
+      newLayerOutfitsEstimate: impact.newLayerOutfitsEstimate,
+      matchingLayerOutfitsEstimate: impact.matchingLayerOutfitsEstimate,
       outfitsUsingItEstimate: impact.outfitsUsingItEstimate,
       scoreGainPoints: impact.scoreGain,
       bestOutfitScore: impact.bestOutfitScore,
       baselineBestScore: impact.baselineBestScore,
       bestOutfitScenarioLabel: evaluation.bestOutfitScenarioLabel,
       newlyCoveredScenarioLabels: evaluation.newlyCoveredScenarioLabels,
-      pairedGarmentIds: impact.pairedGarmentIds.slice(0, maxPairedGarmentsInEnum),
+      pairedGarmentIds: impact.pairedGarmentIds,
       duplicateGarmentIds: evaluation.duplicateGarmentIds,
       matchedGapId: evaluation.matchedGapId,
     };
@@ -407,7 +411,6 @@ export class PurchaseAdviceService {
     closetById: ReadonlyMap<string, Garment>,
   ): IPromptGarments {
     const paired = (evaluation.impact?.pairedGarmentIds ?? [])
-      .slice(0, maxPairedGarmentsInEnum)
       .map(id => closetById.get(id))
       .filter((garment): garment is Garment => garment !== undefined)
       .map((garment, index) => ({
@@ -417,14 +420,39 @@ export class PurchaseAdviceService {
 
     return {
       byShortId: new Map(paired.map(entry => [entry.shortId, entry.garment])),
+      bestOutfit: PurchaseAdviceService._toPromptOutfit(evaluation, paired),
       garments: paired.map(entry => ({
         shortId: entry.shortId,
         name: entry.garment.name,
         typeName: entry.garment.garmentTypeName,
         slotLabel: enumLabels.garmentSlot[entry.garment.slot].toLowerCase(),
         colorName: entry.garment.primaryColorName,
+        patternLabel: enumLabels.garmentPattern[entry.garment.pattern].toLowerCase(),
         formality: entry.garment.formality,
       })),
+    };
+  }
+
+  /**
+   * El mejor conjunto medido, citado con los ids cortos de esta petición.
+   * @private
+   * @param {IPurchaseEvaluation} evaluation - Resultado del cálculo determinista.
+   * @param {readonly { garment: Garment; shortId: string }[]} paired - Prendas numeradas.
+   * @returns {IAdvicePromptOutfit | null}
+   */
+  private static _toPromptOutfit(
+    evaluation: IPurchaseEvaluation,
+    paired: readonly { garment: Garment; shortId: string }[],
+  ): IAdvicePromptOutfit | null {
+    const { impact, bestOutfitScenarioLabel } = evaluation;
+    if (impact === null || bestOutfitScenarioLabel === null) {
+      return null;
+    }
+    const inOutfit = new Set(impact.bestOutfitGarmentIds);
+    return {
+      score: impact.bestOutfitScore,
+      scenarioLabel: bestOutfitScenarioLabel,
+      shortIds: paired.filter(entry => inOutfit.has(entry.garment.id)).map(entry => entry.shortId),
     };
   }
 
@@ -659,6 +687,7 @@ export class PurchaseAdviceService {
           profile,
           openGaps: parts.openGaps,
           pairedGarments: parts.pairedGarments,
+          bestOutfit: parts.bestOutfit,
           candidate: context.candidate,
           measurement: context.measurement,
           duplicateNames: context.measurement.duplicateGarments.map(garment => garment.name),
@@ -865,24 +894,28 @@ export class PurchaseAdviceService {
     if (!advice) {
       return null;
     }
+    const measured = PurchaseAdviceService._measurementOf(advice);
+    const names = PurchaseAdviceService._namesByShortId(measured);
     return {
       id: advice.id,
       garmentId: advice.garmentId,
       status: advice.status,
       verdict: advice.verdict,
       verdictReason: advice.verdictReason,
-      headline: advice.headline,
-      reason: advice.reason,
-      stylingNotes: advice.stylingNotes,
+      headline: replaceShortIds(advice.headline, names),
+      reason: replaceShortIds(advice.reason, names),
+      stylingNotes: advice.stylingNotes.map(note => replaceShortIds(note, names)),
       alternative: PurchaseAdviceService._toAlternative(advice),
       impact: {
         unlockedOutfitsEstimate: advice.unlockedOutfitsEstimate,
+        newLayerOutfitsEstimate: measured?.impact?.newLayerOutfitsEstimate ?? 0,
+        matchingLayerOutfitsEstimate: measured?.impact?.matchingLayerOutfitsEstimate ?? 0,
         outfitsUsingItEstimate: advice.outfitsUsingItEstimate,
         scoreGainPoints: advice.scoreGainPoints,
         bestOutfitScore: advice.bestOutfitScore,
         baselineBestScore: advice.baselineBestScore,
         bestOutfitScenarioLabel: advice.bestOutfitScenarioLabel,
-        newlyCoveredScenarioLabels: PurchaseAdviceService._coveredLabelsOf(advice),
+        newlyCoveredScenarioLabels: measured?.impact?.newlyCoveredScenarioLabels ?? [],
         pairedGarmentIds: advice.pairedGarmentIds,
         duplicateGarmentIds: advice.duplicateGarmentIds,
         matchedGapId: advice.matchedGapId,
@@ -935,17 +968,31 @@ export class PurchaseAdviceService {
   }
 
   /**
-   * Escenarios que la prenda pasaría a cubrir, leídos del snapshot guardado. No
-   * se recalculan: la fila describe lo que se midió entonces, no lo de ahora.
+   * La medición guardada con el veredicto. No se recalcula: describe lo que se
+   * midió entonces, no lo de ahora.
    * @private
    * @param {PurchaseAdviceRow} advice - Fila guardada.
-   * @returns {string[]}
+   * @returns {PurchaseMeasurement | null}
    */
-  private static _coveredLabelsOf(advice: PurchaseAdviceRow): string[] {
+  private static _measurementOf(advice: PurchaseAdviceRow): PurchaseMeasurement | null {
     const snapshot = PurchaseAdviceSnapshotSchema.safeParse(advice.analysisSnapshot);
-    return snapshot.success
-      ? (snapshot.data.measurement.impact?.newlyCoveredScenarioLabels ?? [])
-      : [];
+    return snapshot.success ? snapshot.data.measurement : null;
+  }
+
+  /**
+   * Nombres con los que se numeraron las prendas de un veredicto guardado.
+   * Los de la v2 se guardaron citando "g6": aquí se lee la prenda real.
+   * @private
+   * @param {PurchaseMeasurement | null} measured - Medición guardada, si la hay.
+   * @returns {Map<string, string>}
+   */
+  private static _namesByShortId(measured: PurchaseMeasurement | null): Map<string, string> {
+    return new Map(
+      (measured?.pairedGarments ?? []).map((garment, index) => [
+        `${purchaseGarmentShortIdPrefix}${index + 1}`,
+        garment.name,
+      ]),
+    );
   }
 
   /**

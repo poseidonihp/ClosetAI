@@ -82,6 +82,46 @@ describe('evaluatePurchase', () => {
     expect(result.impact?.bestOutfitScenarioId).toBeNull();
   });
 
+  it('cuenta los conjuntos que crea una capa distinta, sin recomendarla por eso', () => {
+    const candidate = makeCandidate('Chaqueta azul marino', 'OUTERWEAR', {
+      primaryColorHex: '#2c3e57',
+      primaryColorName: 'Azul marino',
+      formality: 3,
+      weatherMinC: -5,
+      weatherMaxC: 20,
+    });
+
+    const result = evaluatePurchase(makeEvaluationInput(candidate));
+
+    expect(result.impact?.unlockedOutfitsEstimate).toBe(0);
+    expect(result.impact?.newLayerOutfitsEstimate).toBeGreaterThan(0);
+    expect(result.impact?.matchingLayerOutfitsEstimate).toBeGreaterThan(0);
+    expect(result.verdictReason).toBe('UNLOCKS_WEAKER_OUTFITS');
+  });
+
+  it('no cuenta como nuevos los conjuntos de una capa que ya tienes repetida', () => {
+    const [layer] = coveredCloset().filter(garment => garment.slot === 'OUTERWEAR');
+    const candidate = makeCandidate('Otra chaqueta gris', 'OUTERWEAR', {
+      garmentTypeId: layer?.garmentTypeId ?? '',
+      primaryColorHex: layer?.primaryColorHex ?? '',
+      formality: layer?.formality ?? 0,
+      weatherMinC: -5,
+      weatherMaxC: 20,
+    });
+
+    const result = evaluatePurchase(makeEvaluationInput(candidate));
+
+    expect(result.impact?.outfitsUsingItEstimate).toBeGreaterThan(0);
+    expect(result.impact?.newLayerOutfitsEstimate).toBe(0);
+    expect(result.verdictReason).toBe('DUPLICATE');
+  });
+
+  it('una prenda de la base no cuenta conjuntos por capa', () => {
+    const result = evaluatePurchase(makeEvaluationInput(makeCandidate('Camisa beige', 'TOP')));
+
+    expect(result.impact?.newLayerOutfitsEstimate).toBe(0);
+  });
+
   it('no recomienda una prenda de un color que el usuario evita', () => {
     const candidate = makeCandidate('Camisa roja', 'TOP', {
       primaryColorHex: '#b53c3c',

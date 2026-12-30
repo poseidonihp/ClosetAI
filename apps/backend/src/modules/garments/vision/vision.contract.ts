@@ -20,6 +20,7 @@ import {
 export const visionSchemaName = 'garment_attributes';
 
 const hexColorJsonPattern = '^#[0-9a-fA-F]{6}$';
+const minTextLength = 1;
 const maxNameLength = 80;
 const maxColorNameLength = 40;
 const maxBrandGuessLength = 60;
@@ -102,7 +103,25 @@ function confidenceProperty(): JsonSchemaProperty {
  * @returns {IVisionContract}
  */
 export function buildVisionContract(garmentTypeSlugs: readonly string[]): IVisionContract {
+  // El modelo genera en este orden: primero la evidencia, después los valores.
   const properties: Record<string, JsonSchemaProperty> = {
+    personVisible: {
+      type: 'boolean',
+      description: 'True si en la foto aparece una persona. No la describas.',
+    },
+    usableForTagging: {
+      type: 'boolean',
+      description:
+        'False si de estas fotos no se puede catalogar una prenda concreta. True si hay una prenda identificable, aunque alguien la lleve puesta.',
+    },
+    unusableReason: nullableString(
+      maxNotesLength,
+      'Si usableForTagging es false, explica en español qué falta en las fotos. Si es true, null.',
+    ),
+    notes: nullableString(
+      maxNotesLength,
+      'Tela, construcción y dibujo de la prenda en español. Nunca sobre quien la lleva.',
+    ),
     garmentTypeSlug: enumProperty(
       garmentTypeSlugs,
       'Tipo de prenda del catálogo. Elige el más cercano; nunca inventes uno.',
@@ -113,6 +132,7 @@ export function buildVisionContract(garmentTypeSlugs: readonly string[]): IVisio
     ),
     suggestedName: {
       type: 'string',
+      minLength: minTextLength,
       maxLength: maxNameLength,
       description: 'Nombre corto en español, como "Camiseta blanca de algodón".',
     },
@@ -123,6 +143,7 @@ export function buildVisionContract(garmentTypeSlugs: readonly string[]): IVisio
     },
     primaryColorName: {
       type: 'string',
+      minLength: minTextLength,
       maxLength: maxColorNameLength,
       description: 'Nombre del color dominante en español.',
     },
@@ -131,14 +152,17 @@ export function buildVisionContract(garmentTypeSlugs: readonly string[]): IVisio
       pattern: hexColorJsonPattern,
       description: 'Segundo color relevante, o null si la prenda es de un solo color.',
     },
-    pattern: enumProperty(GarmentPatternEnum.options, 'Estampado de la prenda.'),
+    pattern: enumProperty(
+      GarmentPatternEnum.options,
+      'Dibujo de la tela. SOLID si no puedes nombrar un dibujo concreto.',
+    ),
     patternScale: enumProperty(
       PatternScaleEnum.options,
-      'Tamaño del estampado. NONE si la prenda es lisa.',
+      'Tamaño del motivo. NONE si y sólo si pattern es SOLID.',
     ),
     material: enumProperty(
       GarmentMaterialEnum.options,
-      'Material aparente. Usa OTHER si no se distingue.',
+      'Material más probable por la tela visible. OTHER sólo sin ningún indicio.',
     ),
     fit: enumProperty(FitPreferenceEnum.options, 'Corte de la prenda.'),
     formality: {
@@ -155,30 +179,17 @@ export function buildVisionContract(garmentTypeSlugs: readonly string[]): IVisio
       description:
         'Temporadas en las que la prenda tiene sentido. Si sirve en cualquier época, lista las cuatro. Nunca la dejes vacía.',
     },
-    weatherMinC: nullableTemperature('Temperatura mínima cómoda en °C, o null.'),
-    weatherMaxC: nullableTemperature('Temperatura máxima cómoda en °C, o null.'),
+    weatherMinC: nullableTemperature(
+      'Mínima cómoda en °C, partiendo del catálogo. Null sólo si no da rango.',
+    ),
+    weatherMaxC: nullableTemperature(
+      'Máxima cómoda en °C, partiendo del catálogo. Null sólo si no da rango.',
+    ),
     brandGuess: nullableString(
       maxBrandGuessLength,
       'Marca sólo si su logo o etiqueta se lee en la foto. Si no, null.',
     ),
     confidence: confidenceProperty(),
-    personVisible: {
-      type: 'boolean',
-      description: 'True si en la foto aparece una persona. No la describas.',
-    },
-    usableForTagging: {
-      type: 'boolean',
-      description:
-        'False si de estas fotos no se puede catalogar una prenda concreta. True si hay una prenda identificable, aunque alguien la lleve puesta.',
-    },
-    unusableReason: nullableString(
-      maxNotesLength,
-      'Si usableForTagging es false, explica en español qué falta en las fotos. Si es true, null.',
-    ),
-    notes: nullableString(
-      maxNotesLength,
-      'Detalle útil sobre la prenda en español, o null. Nunca sobre quien la lleva.',
-    ),
   };
 
   return {

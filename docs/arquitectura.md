@@ -35,8 +35,16 @@ conoce el motivo: léelo antes de "arreglar" alguna.
 
 - El enum de tipos del JSON Schema se construye en runtime con el catálogo y la respuesta se
   revalida con Zod: `strict: true` reduce el riesgo, no lo elimina. El `slot` lo pone el catálogo.
-- Prompt en [vision.prompt.v4.ts](../apps/backend/src/modules/garments/vision/vision.prompt.v4.ts);
+- Prompt en [vision.prompt.v5.ts](../apps/backend/src/modules/garments/vision/vision.prompt.v5.ts);
   su versión va en `Garment.taggingVersion` (`visionTaggingVersion`).
+- **Cada valor de estampado, material y corte va explicado en el prompt.** Sin glosario, v4 marcaba
+  telas lisas como `FLORAL` o `ANIMAL` con confianza `HIGH`, y nadie lo notaba al confirmar.
+- **El catálogo viaja con su formalidad y su rango térmico** y el modelo sólo los ajusta. Cuando los
+  estimaba solo, toda camiseta quedaba en 30 °C y el motor la descartaba a 35 °C.
+- **El orden de las propiedades del JSON Schema importa**: es el orden en que el modelo las genera.
+  `usableForTagging` y `notes` van antes que los valores que dependen de ellas.
+- Al negarse, el modelo dejaba `suggestedName` vacío, Zod lo rechazaba y el usuario veía un error en
+  vez del motivo. Por eso el esquema lleva `minLength` y el prompt da un nombre para ese caso.
 - Lo inequívoco se exige en el JSON Schema, no en la prosa (`seasons` lleva `minItems: 1`). Si
   aun así vuelve vacío, se usan las `typicalSeasons` del tipo, igual que el alta manual.
 - Hasta `maxVisionImages` (4, en `shared-types` porque el cliente lo muestra), portada primero; el
@@ -95,10 +103,20 @@ conoce el motivo: léelo antes de "arreglar" alguna.
 - Sin candidatos no se llama al modelo. Todo lo generado se guarda con `generationSnapshot`.
 - **Cada pulsación es una llamada nueva** (la clave de idempotencia lleva el número de
   generaciones previas); sólo un reintento tras fallo reutiliza la reserva.
-- Prompt versionado en bloques nombrados ([stylist.prompt.v2.ts](../apps/backend/src/modules/stylist/llm/stylist.prompt.v2.ts));
+- Prompt versionado en bloques nombrados ([stylist.prompt.v3.ts](../apps/backend/src/modules/stylist/llm/stylist.prompt.v3.ts));
   lo no declarado por el usuario no aparece. El bloque `COMPOSICIÓN` decide capa con
   `needsLayerAt` y nombra los accesorios; el enum incluye capas y accesorios elegibles que ningún
   candidato usó, porque la ocasión puede pedirlos.
+- **El modelo ve ocho combinaciones variadas, no las ocho mejores** (`selectVaried` en
+  [stylist-input.ts](../apps/backend/src/modules/stylist/llm/stylist-input.ts)): las mejores a secas
+  repetían la misma parte de arriba y los tres looks salían iguales. La primera sí es la mejor.
+- **No recibe la nota de ajuste que cuenta prendas** ("2 de 3 prendas…"): la copiaba en casi todos
+  los looks. Las demás llegan como datos y el prompt prohíbe copiarlas.
+- Los ids cortos que se le escapen al texto se cambian por el nombre al ensamblar
+  ([short-ids.ts](../apps/backend/src/common/short-ids.ts), compartido con «¿Me lo compro?»). Los
+  looks de v1 y v2 ya guardados los conservan: el mapa de ids no se persistió.
+- Una camisa puede estar catalogada como `MID_LAYER`. El prompt aclara que no vale como parte de
+  arriba; sin esa regla, al pedir variedad salía un look sin `TOP` y se descartaba.
 - `Outfit` no tiene columna de confianza: un número sin calibrar se leería como probabilidad.
 
 ## Análisis de vacíos (Fase 5)
@@ -108,15 +126,40 @@ conoce el motivo: léelo antes de "arreglar" alguna.
 - [coverage/](../apps/backend/src/modules/wardrobe-gaps/coverage/) es código puro, probado con
   [coverage.fixtures.ts](../apps/backend/src/modules/wardrobe-gaps/coverage/coverage.fixtures.ts).
   Escenarios = estilo × banda térmica a los dos lados de `layeringTemperatureC`.
+- **Dos clases de sugerencia** (`GapNecessity`). `ESSENTIAL`, «Te falta»: slot vacío, sin abrigo con
+  fresco o ningún conjunto llega a la formalidad del estilo. `UPGRADE`, «Te daría más opciones»: ya
+  te vistes, pero una parte del cuerpo no tiene nada en una franja que piden tus estilos
+  ([variety-needs.ts](../apps/backend/src/modules/wardrobe-gaps/coverage/variety-needs.ts)). Sin la
+  segunda, un clóset de 32 prendas con sólo tenis recibía «no hay nada que comprar»: la media del
+  conjunto esconde el hueco, porque una camisa formal compensa unos tenis. Una mejora se busca para
+  el clima declarado y, si ahí no hay ningún tipo, para la otra banda térmica: con 30 °C ningún
+  abrigo encaja y nunca se proponía uno para cuando refresca.
 - Lo que desbloquea una prenda se mide metiéndola en el clóset y repasando el motor, contado sobre
-  el **núcleo** del look (no cuenta accesorios). Un abrigo se justifica por `minScoreGainPoints`.
-- **Un slot vacío se propone aunque la medida dé cero** (con el clóset a medias nada suelto
-  desbloquea nada).
+  el **núcleo** del look (no cuenta accesorios). Una mejora vale por los conjuntos que quedan a la
+  altura del mejor de hoy (`competitiveOutfits`), no por los que crea: toda prenda crea alguno.
+- **Un slot vacío y un abrigo que falta se proponen aunque la medida dé cero.** Con el abrigo se
+  exigían 5 puntos y casi nunca los sube, así que no se proponía.
+- La lista se reparte ([rank-gaps.ts](../apps/backend/src/modules/wardrobe-gaps/coverage/rank-gaps.ts)):
+  lo que falta va delante, máximo dos por parte del cuerpo y nunca dos con la misma formalidad.
+- `appliesTo` ordena según la presentación declarada (o el género si falta) y sólo cede si no hay
+  otra opción ([audience.ts](../apps/backend/src/modules/wardrobe-gaps/coverage/audience.ts)).
+- El color resta por repetirse: los neutros empatan en armonía y sin eso todo salía negro. Calzado y
+  accesorios van en colores de cuero; si el usuario los evita todos, en los versátiles.
+- La nota «ya puedes vestirte para todo» sale de las carencias (`essentialNeeds`), no de que falten
+  candidatas: lo descartado o evitado desaparece de la lista, pero sigue sin cubrirse.
 - Usa `emptyFeedback`: la cobertura es del clóset, no del historial. Sólo cuenta lo `CONFIRMED`.
-- La Capa 2 sólo ordena y redacta (ids `h1..hN` como enum) y usa `OPENAI_STYLIST_MODEL`.
+- La Capa 2 sólo ordena y redacta (ids `h1..hN` como enum) y usa `OPENAI_STYLIST_MODEL`
+  ([gaps.prompt.v2.ts](../apps/backend/src/modules/wardrobe-gaps/llm/gaps.prompt.v2.ts)). Recibe con
+  qué prendas suyas se lleva cada una (`wornWith`) y **no recibe conteos ni notas**: v1 los recitaba
+  todos. Tampoco se le pide el corte, que nadie mide y se inventaba. El código garantiza que lo que
+  falta va primero y cambia por su nombre los ids que se escapen.
+- `necessity` y `wornWith` viven en `analysisSnapshot`, sin columna; una brecha de `coverage-v1` sin
+  ese dato se lee como `ESSENTIAL`. Una mejora abierta también cuenta como brecha en la Fase 7: una
+  prenda que la cubra sale recomendada.
 - Sin candidatas no se llama al modelo, y repetir sobre el mismo clóset no se paga
   (`analysisSnapshot`). Un análisis nuevo reemplaza las `OPEN` y conserva `PURCHASED` y
-  `DISMISSED`; una descartada no se vuelve a proponer.
+  `DISMISSED`; una descartada no se vuelve a proponer en ningún color, porque el color depende de las
+  demás propuestas y cambia de un análisis a otro.
 - `GET /api/wardrobe-gaps/coverage` es determinista y gratis.
 
 ## Render visual (Fase 6)
@@ -153,6 +196,12 @@ conoce el motivo: léelo antes de "arreglar" alguna.
   se aplican aparte **sin** `mustInclude`.
 - Tres números: `unlockedOutfitsEstimate` y `outfitsUsingItEstimate` (¿me hace falta?) y
   `bestOutfitScore` frente a `baselineBestScore` (¿queda bien con lo que tengo?).
+- Abrir conjuntos nuevos sólo se recomienda si la mejor nota no baja. Si baja, es `CONDITIONAL` con
+  `UNLOCKS_WEAKER_OUTFITS`. La ficha enseña primero los conjuntos nuevos y después la nota.
+- **Capas** ([layer-outfits.ts](../apps/backend/src/modules/wardrobe-gaps/coverage/layer-outfits.ts)):
+  cuentan aparte (`newLayerOutfitsEstimate`), con cuántos igualan o superan la mejor opción de hoy.
+  Toda capa crea conjuntos, así que sólo se recomienda si sube la nota. Los dos números viven en
+  `analysisSnapshot`, sin columna propia.
 - `equivalentGarmentIds` recibe los duplicados: una segunda camisa blanca no desbloquea nada.
 - **El veredicto lo decide el código** ([verdict.ts](../apps/backend/src/modules/purchase-advice/verdict.ts)):
   reglas declarativas, gana la primera y el orden es la regla. Usa el mismo `minScoreGainPoints`
@@ -160,7 +209,11 @@ conoce el motivo: léelo antes de "arreglar" alguna.
   ([duplicates.ts](../apps/backend/src/modules/purchase-advice/duplicates.ts)).
 - Datos insuficientes (`UNUSABLE_IMAGE`, `PENDING_ATTRIBUTES`, `NO_CONFIRMED_WARDROBE`) dan
   `CONDITIONAL` con su motivo, sin números inventados y sin llamar al modelo.
-- El modelo sólo redacta y no repite el veredicto ([advice.prompt.v2.ts](../apps/backend/src/modules/purchase-advice/llm/advice.prompt.v2.ts)).
+- **Con qué combina** ([paired-garments.ts](../apps/backend/src/modules/purchase-advice/paired-garments.ts)):
+  primero el mejor conjunto y luego una prenda por categoría. Por frecuencia a secas, los tenis
+  dejaban fuera los pantalones. Es la misma lista que ve el modelo.
+- El modelo sólo redacta y no repite el veredicto ([advice.prompt.v3.ts](../apps/backend/src/modules/purchase-advice/llm/advice.prompt.v3.ts)).
+  Los ids cortos que se le escapen al texto se cambian por el nombre al ensamblar y al leer.
   Prendas como `g1..gN`; la alternativa sale de las brechas `OPEN` como `b1..bN` y sólo si el
   veredicto no es positivo. `alternativeLabel` copia el texto porque la brecha puede desaparecer.
 - Viaja sólo la portada, con `detail: 'low'` atado a la tarea.
@@ -190,6 +243,9 @@ conoce el motivo: léelo antes de "arreglar" alguna.
   `?tab=` ([shopping.types.ts](../apps/frontend/src/app/features/shopping/shopping.types.ts)). La
   página lee la pestaña del snapshot al entrar, así que cambiar de pestaña es `selectTab` y no un
   `routerLink`. Brechas y candidatas son historial y se recuperan al entrar.
+- **Vista previa de prenda** ([garment-preview.component.ts](../apps/frontend/src/app/features/closet/garment-preview.component.ts)):
+  sólo lectura; la abren las prendas que nombra "¿Me lo compro?" y sale del `ClosetStore`. En esa
+  ficha, la medición de la sesión manda sobre el veredicto guardado.
 - **Diálogo de prenda**: uno solo, con `mode` `CLOSET` (confirma), `CANDIDATE` (revisa sin
   confirmar) o `PURCHASE` (transición de compra), y `prefill` para el alta desde una brecha.
 - **Cámara** ([camera-capture.component.ts](../apps/frontend/src/app/features/closet/camera-capture.component.ts)):

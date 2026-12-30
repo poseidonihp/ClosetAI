@@ -1,4 +1,5 @@
 import type { StyleArchetype } from '@closetai/shared-types';
+import type { NeedKind } from './coverage.types';
 
 /**
  * Umbrales del análisis de cobertura. Viven aquí y en ningún otro sitio, igual
@@ -48,16 +49,33 @@ export const versatileColors: readonly { hex: string; name: string }[] = [
   { hex: '#4a4a3f', name: 'Verde oliva' },
 ];
 
-/** Tipos del catálogo que se prueban por cada necesidad detectada. */
-export const maxTypesPerNeed = 2;
+/** Colores que se proponen para calzado y accesorios, donde manda el cuero. */
+export const leatherColors: readonly { hex: string; name: string }[] = [
+  { hex: '#5c4033', name: 'Marrón' },
+  { hex: '#1a1815', name: 'Negro' },
+];
+/** Lo que resta cada puesto de la lista: van de más a menos versátil. */
+export const colorRankPenalty = 0.02;
+/** Lo que resta cada prenda del mismo color ya presente o ya propuesta. */
+export const repeatedColorPenalty = 0.05;
+
+/** Tipos del catálogo que se prueban por cada clase de carencia. */
+export const maxTypesByNeed = {
+  MISSING_SLOT: 2,
+  LAYER: 2,
+  FORMALITY: 2,
+  VARIETY: 1,
+} as const satisfies Record<NeedKind, number>;
 /**
  * Prendas hipotéticas que se llegan a evaluar. Cada una cuesta una pasada del
  * motor por escenario, así que el tope acota el análisis a algo que cabe dentro
  * de una petición HTTP.
  */
-export const maxHypotheses = 8;
+export const maxHypotheses = 16;
 /** Brechas que se le mandan al modelo para que ordene y redacte. */
 export const maxRankedHypotheses = 5;
+/** Brechas de una misma parte del cuerpo que caben en la lista. */
+export const maxGapsPerSlot = 2;
 
 /**
  * Puntos de nota que tiene que ganar una prenda que no desbloquea ningún
@@ -80,6 +98,13 @@ export const priorityWeights = {
  * comprar la tercera camisa nunca es más urgente que comprar el primer pantalón.
  */
 export const requiredPriorityBonus = 20;
+
+/** Cuánto más vale una mejora por cada punto que sube el mejor conjunto. */
+export const upgradeScoreGainBonus = 0.1;
+/** Lo que pesa un accesorio: acompaña a cualquier conjunto sin definir ninguno. */
+export const accessoryPriorityFactor = 0.5;
+/** Puntos por debajo del mejor conjunto de hoy con los que uno sigue a la altura. */
+export const competitiveScoreTolerance = 3;
 
 /** Prefijo de los ids cortos con los que viajan las prendas candidatas. */
 export const hypothesisShortIdPrefix = 'h';

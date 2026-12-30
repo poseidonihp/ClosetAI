@@ -27,3 +27,9 @@ export interface IGarmentPrefill {
  * Qué es la prenda para el diálogo y, por tanto, qué significa guardarla.
  */
 export type GarmentDialogMode = 'CLOSET' | 'CANDIDATE' | 'PURCHASE';
+
+/** Un atributo de la prenda tal como se lee en su vista previa. */
+export interface IGarmentDetail {
+  label: string;
+  value: string;
+}

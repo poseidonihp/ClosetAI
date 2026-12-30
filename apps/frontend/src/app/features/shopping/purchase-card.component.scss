@@ -179,7 +179,14 @@
   border-radius: 999px;
   border: 1px solid var(--qp-line-strong);
   font-size: 11.5px;
+  text-align: left;
   color: var(--qp-ink-soft);
+  background: transparent;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+.purchase-chip:hover {
+  background: var(--qp-bg);
 }
 .purchase-chip-warn {
   border-color: var(--qp-clay);

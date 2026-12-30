@@ -101,6 +101,26 @@ describe('buildVisionContract', () => {
     expect(jsonSchema.required).toContain('unusableReason');
   });
 
+  it('pide la evidencia antes que los valores que dependen de ella', () => {
+    const { jsonSchema } = buildVisionContract(catalogSlugs);
+    const fields = Object.keys(jsonSchema.properties as object);
+
+    expect(fields.indexOf('usableForTagging')).toBeLessThan(fields.indexOf('garmentTypeSlug'));
+    expect(fields.indexOf('notes')).toBeLessThan(fields.indexOf('garmentTypeSlug'));
+    expect(fields.indexOf('notes')).toBeLessThan(fields.indexOf('pattern'));
+  });
+
+  it('exige nombre y color con texto, también cuando el modelo se niega', () => {
+    const { jsonSchema } = buildVisionContract(catalogSlugs);
+    const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;
+
+    expect(properties.suggestedName?.minLength).toBe(1);
+    expect(properties.primaryColorName?.minLength).toBe(1);
+    expect(() =>
+      parseVisionAttributes(validAttributes({ suggestedName: '' }), catalogSlugs),
+    ).toThrow();
+  });
+
   it('distingue "hay una persona" de "no se puede catalogar"', () => {
     const { jsonSchema } = buildVisionContract(catalogSlugs);
     const properties = jsonSchema.properties as Record<string, Record<string, unknown>>;

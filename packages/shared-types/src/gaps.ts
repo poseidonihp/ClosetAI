@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { ColorFamilyEnum } from './color';
-import { GarmentSlotEnum, StyleArchetypeEnum, WardrobeGapStatusEnum } from './enums';
+import {
+  GapNecessityEnum,
+  GarmentSlotEnum,
+  StyleArchetypeEnum,
+  WardrobeGapStatusEnum,
+} from './enums';
 import { ReferenceBrandsSchema } from './outfit';
 
 /**
@@ -8,10 +13,10 @@ import { ReferenceBrandsSchema } from './outfit';
  */
 
 /** Versión del cálculo de cobertura. Sube si cambian escenarios, hipótesis o pesos. */
-export const coverageVersion = 'coverage-v1';
+export const coverageVersion = 'coverage-v2';
 
 /** Versión del Json de `analysisSnapshot`; sube si cambia su forma. */
-export const gapSnapshotVersion = 1;
+export const gapSnapshotVersion = 2;
 
 /** La prenda concreta en una linea. Se exporta porque la Fase 7 la copia al citarla. */
 export const maxGapDescriptionLength = 160;
@@ -48,6 +53,8 @@ export const CoverageSlotSchema = z.object({
   totalCount: z.number().int(),
   minFormality: z.number().int().nullable(),
   maxFormality: z.number().int().nullable(),
+  /** Tipos disponibles, del más repetido al menos: «Tenis», «Mocasines». */
+  typeNames: z.array(z.string()),
 });
 export type CoverageSlot = z.infer<typeof CoverageSlotSchema>;
 
@@ -89,6 +96,9 @@ export const GapHypothesisSchema = z.object({
   colorName: z.string(),
   colorHex: z.string(),
   formality: z.number().int(),
+  necessity: GapNecessityEnum,
+  wornWith: z.array(z.string()),
+  wornForLabel: z.string().nullable(),
   unlockedOutfitsEstimate: z.number().int(),
   newlyCoveredScenarioIds: z.array(z.string()),
   scoreGain: z.number().int(),
@@ -112,6 +122,7 @@ export const WardrobeGapSchema = z.object({
   colorName: z.string(),
   colorHex: z.string(),
   formality: z.number().int(),
+  necessity: GapNecessityEnum,
   description: z.string().max(maxGapDescriptionLength),
   reason: z.string().max(maxGapReasonLength),
   unlockedOutfitsEstimate: z.number().int(),

@@ -15,7 +15,7 @@ import {
   advicePromptVersion,
   buildAdvicePrompt,
   type IAdvicePromptInput,
-} from './advice.prompt.v2';
+} from './advice.prompt.v3';
 import type { IAdviceImage, IAdviceResult } from './advice.types';
 
 /**
@@ -146,7 +146,7 @@ const adviceImageDetail = 'low';
  * reservar presupuesto antes de llamar; el costo real sale del `usage` que
  * devuelve la API.
  */
-const expectedBasePromptTokens = 1100;
+const expectedBasePromptTokens = 1500;
 const expectedTokensPerGarment = 40;
 const expectedTokensPerImage = 1500;
 const expectedOutputTokens = 500;

@@ -4,9 +4,11 @@ import {
   type Garment,
   type GarmentSlot,
   type GenerateOutfitsRequest,
+  type StyleProfile,
 } from '@closetai/shared-types';
 import { engineVersion, maxAccessoriesPerOutfit } from '../engine/engine.constants';
 import type { IEngineInput, IEngineResult, IScoredOutfit } from '../engine/engine.types';
+import { fitRules } from '../engine/fit-rules';
 import { allGarments } from '../engine/outfit-draft';
 import { needsLayerAt } from '../engine/outfit-scoring';
 import { maxGarmentsInEnum, toGarmentShortId } from './stylist.contract';
@@ -15,7 +17,7 @@ import {
   type IStylistPromptCombination,
   type IStylistPromptGarment,
   type IStylistPromptInput,
-} from './stylist.prompt.v2';
+} from './stylist.prompt.v3';
 
 /**
  * Traduce lo que produjo el motor en lo que ve el modelo.
@@ -23,6 +25,10 @@ import {
 
 /** Combinaciones válidas que se le enseñan al modelo como punto de partida. */
 const maxPromptCombinations = 8;
+/** Puntos que resta cada prenda ya enseñada al elegir la siguiente combinación. */
+const repeatedGarmentPenalty = 2;
+/** Regla que sólo cuenta prendas; los cortes cómodos ya van en el perfil. */
+const countingFitRuleCode = 'preferred-fit';
 /** Notas de ajuste distintas que se le pasan; salen todas de `fit-rules.ts`. */
 const maxPromptFitNotes = 6;
 /** Prendas más usadas que se citan en las preferencias aprendidas. */
@@ -54,12 +60,12 @@ export function buildStylistInput(
   result: IEngineResult,
   request: GenerateOutfitsRequest,
 ): IStylistInputResult {
-  const scored = result.scored;
   const garmentsByShortId = selectGarments(input, result);
   const shortIdByGarmentId = new Map(
     [...garmentsByShortId].map(([shortId, garment]) => [garment.id, shortId]),
   );
-  const combinations = toCombinations(scored, shortIdByGarmentId);
+  const shown = selectVaried(result.scored.filter(isCitable(shortIdByGarmentId)));
+  const combinations = shown.map(candidate => toCombination(candidate, shortIdByGarmentId));
   const mustIncludeId = input.request.mustIncludeGarmentId;
 
   return {
@@ -75,7 +81,7 @@ export function buildStylistInput(
         toPromptGarment(shortId, garment),
       ),
       compositionAdvice: buildCompositionAdvice(input, [...garmentsByShortId.values()]),
-      fitNotes: collectFitNotes(scored),
+      fitNotes: collectFitNotes(shown, input.profile),
       limit: input.request.limit,
       mustInclude: toMustInclude(mustIncludeId, shortIdByGarmentId, garmentsByShortId),
       likedGarmentNames: namesOf(input.feedback.likedGarmentIds, input.garments, maxLikedNames),
@@ -130,41 +136,68 @@ function selectGarments(input: IEngineInput, result: IEngineResult): Map<string,
 }
 
 /**
- * Traduce los mejores candidatos a combinaciones de ids cortos. Se descarta la
- * combinación a la que el recorte del enum le quitó alguna prenda: enseñar un
- * conjunto incompleto sería peor que no enseñarlo.
- * @param {readonly IScoredOutfit[]} scored - Candidatos puntuados, de mejor a peor.
+ * Filtra los candidatos a los que el recorte del enum quitó alguna prenda.
  * @param {ReadonlyMap<string, string>} shortIdByGarmentId - Prenda real → id corto.
- * @returns {IStylistPromptCombination[]}
+ * @returns {(candidate: IScoredOutfit) => boolean}
  */
-function toCombinations(
-  scored: readonly IScoredOutfit[],
+function isCitable(
   shortIdByGarmentId: ReadonlyMap<string, string>,
-): IStylistPromptCombination[] {
-  return scored
-    .map(candidate => toCombination(candidate, shortIdByGarmentId))
-    .filter((combination): combination is IStylistPromptCombination => combination !== null)
-    .slice(0, maxPromptCombinations);
+): (candidate: IScoredOutfit) => boolean {
+  return candidate =>
+    allGarments(candidate.draft).every(garment => shortIdByGarmentId.has(garment.id));
 }
 
 /**
- * Traduce un candidato a ids cortos, o null si alguna de sus prendas se quedó
- * fuera del enum.
+ * Elige las combinaciones que ve el modelo: la mejor y luego las más distintas.
+ * @remarks Las mejores a secas repetían la misma parte de arriba en las ocho.
+ * @param {readonly IScoredOutfit[]} candidates - Candidatos citables, de mejor a peor.
+ * @returns {IScoredOutfit[]}
+ */
+function selectVaried(candidates: readonly IScoredOutfit[]): IScoredOutfit[] {
+  const remaining = [...candidates];
+  const picked: IScoredOutfit[] = [];
+  const timesShown = new Map<string, number>();
+
+  while (picked.length < maxPromptCombinations && remaining.length > 0) {
+    const scores = remaining.map(candidate => variedScore(candidate, timesShown));
+    const [chosen] = remaining.splice(scores.indexOf(Math.max(...scores)), 1);
+    if (chosen) {
+      picked.push(chosen);
+      for (const garment of allGarments(chosen.draft)) {
+        timesShown.set(garment.id, (timesShown.get(garment.id) ?? 0) + 1);
+      }
+    }
+  }
+  return picked;
+}
+
+/**
+ * Nota del candidato menos lo que resta repetir prendas ya enseñadas.
+ * @param {IScoredOutfit} candidate - Candidato puntuado por el motor.
+ * @param {ReadonlyMap<string, number>} timesShown - Veces que ya salió cada prenda.
+ * @returns {number}
+ */
+function variedScore(candidate: IScoredOutfit, timesShown: ReadonlyMap<string, number>): number {
+  const repeats = allGarments(candidate.draft).reduce(
+    (total, garment) => total + (timesShown.get(garment.id) ?? 0),
+    0,
+  );
+  return candidate.engineScore - repeats * repeatedGarmentPenalty;
+}
+
+/**
+ * Traduce un candidato a ids cortos.
  * @param {IScoredOutfit} candidate - Candidato puntuado por el motor.
  * @param {ReadonlyMap<string, string>} shortIdByGarmentId - Prenda real → id corto.
- * @returns {IStylistPromptCombination | null}
+ * @returns {IStylistPromptCombination}
  */
 function toCombination(
   candidate: IScoredOutfit,
   shortIdByGarmentId: ReadonlyMap<string, string>,
-): IStylistPromptCombination | null {
-  const garments = allGarments(candidate.draft);
-  const shortIds = garments
+): IStylistPromptCombination {
+  const shortIds = allGarments(candidate.draft)
     .map(garment => shortIdByGarmentId.get(garment.id))
     .filter((shortId): shortId is string => shortId !== undefined);
-  if (shortIds.length !== garments.length) {
-    return null;
-  }
   return { shortIds, engineScore: candidate.engineScore };
 }
 
@@ -197,14 +230,14 @@ function buildCompositionAdvice(input: IEngineInput, available: readonly Garment
 function describeLayerAdvice(temperatureC: number | null, layers: readonly Garment[]): string[] {
   if (layers.length === 0) {
     return [
-      'No hay ninguna capa disponible para esta petición: el look son tres prendas y no menciones ninguna chaqueta.',
+      'No hay ninguna capa disponible para esta petición: el look es la base y el calzado. No menciones ninguna chaqueta.',
     ];
   }
   const names = listNames(layers);
   if (needsLayerAt(temperatureC)) {
     return [
-      `A ${temperatureC} °C el look LLEVA capa: base + base + calzado + una de estas (${names}).`,
-      'Es la cuarta prenda y no es opcional. Si la quitas, el usuario pasa frío.',
+      `A ${temperatureC} °C el look LLEVA capa: la base, el calzado y una de éstas (${names}).`,
+      'No es opcional. Si la quitas, el usuario pasa frío.',
     ];
   }
   if (temperatureC !== null) {
@@ -282,13 +315,16 @@ function describeWeather(garment: Garment): string | null {
 }
 
 /**
- * Notas de ajuste distintas de los mejores candidatos. Se deduplican porque casi
- * todas dependen del perfil y no del conjunto, así que se repetirían.
- * @param {readonly IScoredOutfit[]} scored - Candidatos puntuados, de mejor a peor.
+ * Notas de ajuste distintas de las combinaciones que ve el modelo.
+ * @param {readonly IScoredOutfit[]} shown - Combinaciones elegidas para el prompt.
+ * @param {StyleProfile} profile - Perfil del usuario.
  * @returns {string[]}
  */
-function collectFitNotes(scored: readonly IScoredOutfit[]): string[] {
-  const notes = scored.slice(0, maxPromptCombinations).flatMap(candidate => candidate.fitNotes);
+function collectFitNotes(shown: readonly IScoredOutfit[], profile: StyleProfile): string[] {
+  const rules = fitRules.filter(rule => rule.code !== countingFitRuleCode && rule.applies(profile));
+  const notes = shown
+    .flatMap(candidate => rules.map(rule => rule.evaluate(candidate.draft, profile)))
+    .flatMap(outcome => (outcome === null ? [] : [outcome.note]));
   return [...new Set(notes)].slice(0, maxPromptFitNotes);
 }
 

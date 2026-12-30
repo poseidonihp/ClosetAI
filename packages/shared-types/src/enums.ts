@@ -282,6 +282,10 @@ export type OutfitRenderKind = z.infer<typeof OutfitRenderKindEnum>;
 export const WardrobeGapStatusEnum = z.enum(['OPEN', 'PURCHASED', 'DISMISSED']);
 export type WardrobeGapStatus = z.infer<typeof WardrobeGapStatusEnum>;
 
+/** Si sin la prenda no puedes vestirte para algo, o si sólo amplía lo que ya puedes. */
+export const GapNecessityEnum = z.enum(['ESSENTIAL', 'UPGRADE']);
+export type GapNecessity = z.infer<typeof GapNecessityEnum>;
+
 // =====================================================================
 // ¿Me lo compro? (Fase 7)
 // =====================================================================
@@ -309,6 +313,7 @@ export const PurchaseVerdictReasonEnum = z.enum([
   'MATCHES_GAP',
   'COVERS_SCENARIO',
   'UNLOCKS_OUTFITS',
+  'UNLOCKS_WEAKER_OUTFITS',
   'IMPROVES_SCORE',
   'DUPLICATE',
   'NO_IMPACT',
@@ -530,6 +535,10 @@ export const enumLabels = {
     PURCHASED: 'Ya la compré',
     DISMISSED: 'No me interesa',
   } satisfies Record<WardrobeGapStatus, string>,
+  gapNecessity: {
+    ESSENTIAL: 'Te falta',
+    UPGRADE: 'Te daría más opciones',
+  } satisfies Record<GapNecessity, string>,
   purchaseAdviceStatus: {
     OPEN: 'Sin decidir',
     PURCHASED: 'Ya la compré',
@@ -545,7 +554,8 @@ export const enumLabels = {
     AVOIDED_TYPE: 'Es de un tipo de prenda que evitas',
     MATCHES_GAP: 'Cubre una brecha que ya tenías apuntada',
     COVERS_SCENARIO: 'Te deja vestirte para algo que hoy no cubres',
-    UNLOCKS_OUTFITS: 'Abre combinaciones que hoy no puedes armar',
+    UNLOCKS_OUTFITS: 'Abre conjuntos nuevos y están a la altura de los que ya tienes',
+    UNLOCKS_WEAKER_OUTFITS: 'Abre conjuntos nuevos, pero no superan a los que ya tienes',
     IMPROVES_SCORE: 'Mejora tus mejores conjuntos lo suficiente',
     DUPLICATE: 'Repite algo que ya tienes sin aportar nada',
     NO_IMPACT: 'No te desbloquea nada medible',

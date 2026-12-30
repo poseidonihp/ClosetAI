@@ -85,6 +85,13 @@ describe('buildStylistContract', () => {
     expect(occasions['items']?.['enum']).toEqual(LookOccasionEnum.options);
   });
 
+  it('nombra las prendas con el mismo título de bloque que el prompt', () => {
+    const schema = JSON.stringify(buildStylistContract(shortIds).jsonSchema);
+
+    expect(schema).toContain('PRENDAS DISPONIBLES');
+    expect(schema).not.toContain('CANDIDATOS');
+  });
+
   it('los ids cortos son posicionales y empiezan en g1', () => {
     expect(toGarmentShortId(0)).toBe('g1');
     expect(toGarmentShortId(39)).toBe('g40');

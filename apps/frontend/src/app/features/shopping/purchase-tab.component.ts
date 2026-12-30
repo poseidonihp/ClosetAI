@@ -22,10 +22,11 @@ import type { GarmentDialogMode } from '../closet/closet.types';
 import { isCameraAvailable } from '../closet/camera';
 import { CameraCaptureComponent } from '../closet/camera-capture.component';
 import { GarmentDialogComponent } from '../closet/garment-dialog.component';
+import { GarmentPreviewComponent } from '../closet/garment-preview.component';
 import { carriesFiles, imagesFrom } from '../closet/image-drop';
 import { PurchaseCardComponent } from './purchase-card.component';
 import { PurchaseStore } from './purchase.store';
-import type { PurchaseAction } from './shopping.types';
+import type { IGarmentPreviewRequest, IOpenPreview, PurchaseAction } from './shopping.types';
 
 const skeletonCards = 2;
 const costFractionDigits = 4;
@@ -53,6 +54,7 @@ interface IOpenDialog {
     EmptyStateComponent,
     ErrorBannerComponent,
     GarmentDialogComponent,
+    GarmentPreviewComponent,
     PurchaseCardComponent,
     SkeletonComponent,
   ],
@@ -92,6 +94,8 @@ export class PurchaseTabComponent implements OnInit {
 
   /** Qué prenda está abierta en el diálogo y con qué intención. */
   protected readonly dialog = signal<IOpenDialog | null>(null);
+  /** Prenda del clóset que se está viendo desde una ficha, si hay alguna. */
+  protected readonly preview = signal<IOpenPreview | null>(null);
   /** True mientras se arrastran archivos por encima de la pestaña. */
   protected readonly dragging = signal(false);
   /** True mientras la cámara está abierta sobre la pestaña. */
@@ -103,7 +107,9 @@ export class PurchaseTabComponent implements OnInit {
   );
 
   /** True cuando esta pestaña puede atender una imagen soltada o pegada */
-  private readonly _acceptsImages = computed(() => this.dialog() === null && !this.closetIsEmpty());
+  private readonly _acceptsImages = computed(
+    () => this.dialog() === null && this.preview() === null && !this.closetIsEmpty(),
+  );
 
   /**
    * La redacción sólo se ofrece si el mes tiene presupuesto. Sin resumen cargado
@@ -241,6 +247,20 @@ export class PurchaseTabComponent implements OnInit {
     this.dialog.set(null);
     void this._purchases.load();
     void this._closet.load(true);
+  }
+
+  /**
+   * Abre la vista previa de una prenda nombrada en una ficha.
+   * @param {IGarmentPreviewRequest} request - Prenda pedida y su relación.
+   * @returns {void}
+   */
+  protected openPreview(request: IGarmentPreviewRequest): void {
+    const garment = this._closet.garments().find(owned => owned.id === request.garmentId);
+    if (!garment) {
+      this._notify.warning('No se pudo abrir la prenda. Recarga la página e inténtalo de nuevo.');
+      return;
+    }
+    this.preview.set({ garment, context: request.context });
   }
 
   /**

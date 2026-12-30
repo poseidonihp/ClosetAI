@@ -1,4 +1,5 @@
 import type { GapHypothesis } from '@closetai/shared-types';
+import { replaceShortIds } from '../../../common/short-ids';
 import type { GapDraft, GapsDraft } from './gaps.contract';
 import type { IAssembledGap, IGapAssemblyResult } from './gaps.types';
 
@@ -20,6 +21,7 @@ export function assembleGaps(
   hypotheses: readonly GapHypothesis[],
 ): IGapAssemblyResult {
   const byId = new Map(hypotheses.map(hypothesis => [hypothesis.id, hypothesis]));
+  const names = new Map(hypotheses.map(hypothesis => [hypothesis.id, nameOf(hypothesis)]));
   const accepted: IAssembledGap[] = [];
   const discarded: string[] = [];
   const used = new Set<string>();
@@ -31,11 +33,35 @@ export function assembleGaps(
       discarded.push(describeDiscard(index, reason ?? unknownHypothesisReason));
     } else {
       used.add(hypothesis.id);
-      accepted.push(toAssembled(gap, hypothesis, accepted.length + 1));
+      accepted.push(toAssembled(gap, hypothesis, names));
     }
   }
 
-  return { accepted, discarded };
+  return {
+    discarded,
+    accepted: withPriority(accepted),
+    note: draft.note === null ? null : replaceShortIds(draft.note, names),
+  };
+}
+
+/**
+ * Nombre visible de una candidata, para sustituir un id que se escape al texto.
+ * @param {GapHypothesis} hypothesis - Prenda candidata.
+ * @returns {string}
+ */
+function nameOf(hypothesis: GapHypothesis): string {
+  return `${hypothesis.garmentTypeName} ${hypothesis.colorName}`.toLowerCase();
+}
+
+/**
+ * Numera las brechas: el orden del modelo, con lo que falta siempre delante.
+ * @param {readonly IAssembledGap[]} gaps - Brechas aceptadas, en el orden del modelo.
+ * @returns {IAssembledGap[]}
+ */
+function withPriority(gaps: readonly IAssembledGap[]): IAssembledGap[] {
+  const essentials = gaps.filter(gap => gap.hypothesis.necessity === 'ESSENTIAL');
+  const upgrades = gaps.filter(gap => gap.hypothesis.necessity === 'UPGRADE');
+  return [...essentials, ...upgrades].map((gap, index) => ({ ...gap, priority: index + 1 }));
 }
 
 /**
@@ -60,15 +86,19 @@ function rejectionReason(
  * Combina el texto del modelo con las medidas del motor.
  * @param {GapDraft} gap - Brecha tal como la redactó el modelo.
  * @param {GapHypothesis} hypothesis - Prenda candidata que el motor midió.
- * @param {number} priority - Puesto en la lista, empezando en 1.
+ * @param {ReadonlyMap<string, string>} names - Id corto → nombre visible.
  * @returns {IAssembledGap}
  */
-function toAssembled(gap: GapDraft, hypothesis: GapHypothesis, priority: number): IAssembledGap {
+function toAssembled(
+  gap: GapDraft,
+  hypothesis: GapHypothesis,
+  names: ReadonlyMap<string, string>,
+): IAssembledGap {
   return {
     hypothesis,
-    priority,
-    description: gap.description,
-    reason: gap.reason,
+    priority: 0,
+    description: replaceShortIds(gap.description, names),
+    reason: replaceShortIds(gap.reason, names),
     referenceBrands: {
       luxury: [...gap.referenceBrands.luxury],
       affordable: [...gap.referenceBrands.affordable],

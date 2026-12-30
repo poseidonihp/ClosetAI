@@ -99,11 +99,11 @@ function gapProperty(hypothesisShortIds: readonly string[]): JsonSchemaProperty 
     },
     description: stringProperty(
       maxDescriptionLength,
-      'La prenda concreta, en una línea y en español: tipo, color y corte. Ejemplo: "chaqueta de cuero negra, corte regular".',
+      'Tipo y color de la prenda, concordados y sin más detalles. Ejemplo: "mocasines marrones".',
     ),
     reason: stringProperty(
       maxReasonLength,
-      'Por qué conviene comprarla ahora, citando lo que desbloquea según los datos que te doy. Sin inventar números.',
+      'Dos frases: qué hueco llena con lo que tiene hoy, y con qué prendas suyas se la pondría. Sin números ni ids.',
     ),
     referenceBrands: referenceBrandsProperty(),
   };
@@ -127,13 +127,13 @@ export function buildGapsContract(hypothesisShortIds: readonly string[]): IGapsC
       maxItems: hypothesisShortIds.length,
       items: gapProperty(hypothesisShortIds),
       description:
-        'Las prendas candidatas que de verdad merecen la compra, de la más urgente a la menos. Puedes devolver menos de las que te doy, o ninguna si ninguna lo merece.',
+        'Las prendas candidatas: primero lo que le falta y después lo que le daría más opciones. Quita sólo la que choque con su perfil.',
     },
     note: {
       type: ['string', 'null'],
       maxLength: maxNoteLength,
       description:
-        'Un supuesto o un matiz que el usuario deba saber sobre esta lista, o null si no hay ninguno.',
+        'Un supuesto que el usuario deba conocer, o null. Nunca cómo elegiste ni qué quitaste.',
     },
   };
 

@@ -37,7 +37,7 @@ import {
 } from './llm/outfit-assembly';
 import { buildStylistInput, type IStylistInputResult } from './llm/stylist-input';
 import { StylistLlmService, type IStylistResult } from './llm/stylist-llm.service';
-import { stylistPromptVersion } from './llm/stylist.prompt.v2';
+import { stylistPromptVersion } from './llm/stylist.prompt.v3';
 import { toRenderDto } from './render/render-dto';
 import { StylistService } from './stylist.service';
 
@@ -166,7 +166,7 @@ export class OutfitsService {
       outfits,
       costUsd,
       discarded: assembly.discarded,
-      diagnostics: OutfitsService._mergeDiagnostics(result.diagnostics, llmResult, assembly),
+      diagnostics: OutfitsService._mergeDiagnostics(result.diagnostics, assembly),
     });
   }
 
@@ -371,19 +371,17 @@ export class OutfitsService {
    * Une el diagnóstico del motor con lo que dijo el modelo.
    * @private
    * @param {LookDiagnostics} diagnostics - Diagnóstico del motor.
-   * @param {IStylistResult} llmResult - Respuesta del modelo.
    * @param {IAssemblyResult} assembly - Resultado de la validación.
    * @returns {LookDiagnostics}
    */
   private static _mergeDiagnostics(
     diagnostics: LookDiagnostics,
-    llmResult: IStylistResult,
     assembly: IAssemblyResult,
   ): LookDiagnostics {
     const nothingSurvived = assembly.accepted.length === 0 && assembly.discarded.length > 0;
     return {
       ...diagnostics,
-      note: diagnostics.note ?? (nothingSurvived ? allDiscardedNote : llmResult.draft.note),
+      note: diagnostics.note ?? (nothingSurvived ? allDiscardedNote : assembly.note),
     };
   }
 

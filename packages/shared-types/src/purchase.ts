@@ -22,8 +22,12 @@ import { maxGapDescriptionLength } from './gaps';
  *   nota del mejor conjunto que la incluye. Sin pedirla, una prenda que empata
  *   con otra que ya tienes no aparecía nunca y se medía como si no combinara con
  *   nada.
+ * - `measure-v3`: las prendas emparejadas parten del mejor conjunto y se reparten
+ *   por categoría.
+ * - `measure-v4`: abrir conjuntos sólo se recomienda si no baja la mejor nota.
+ * - `measure-v5`: una capa también cuenta los conjuntos nuevos que crea.
  */
-export const measureVersion = 'measure-v2';
+export const measureVersion = 'measure-v5';
 
 /** Versión del Json de `analysisSnapshot`; sube si cambia su forma. */
 export const purchaseSnapshotVersion = 1;
@@ -47,6 +51,8 @@ export const maxPairedGarments = 6;
  */
 export const PurchaseImpactSchema = z.object({
   unlockedOutfitsEstimate: z.number().int(),
+  newLayerOutfitsEstimate: z.number().int().default(0),
+  matchingLayerOutfitsEstimate: z.number().int().default(0),
   outfitsUsingItEstimate: z.number().int(),
   scoreGainPoints: z.number().int(),
   /**

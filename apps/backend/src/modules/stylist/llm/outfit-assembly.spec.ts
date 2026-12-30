@@ -299,4 +299,31 @@ describe('assembleOutfits — narrativa', () => {
 
     expect(outfit?.narrative.fitNotes.join(' ')).toContain('165 cm');
   });
+
+  it('ningún texto conserva un id corto, venga en el campo que venga', () => {
+    const context = makeContext(basicCloset());
+    const jean = shortIdOf(context, jeanId);
+    const leaked = `Con ${jean} funciona.`;
+    const look = makeLook([shortIdOf(context, whiteTeeId), jean, shortIdOf(context, sneakersId)], {
+      title: leaked,
+      oneLiner: leaked,
+      description: leaked,
+      styleNotes: [leaked],
+      fitNotes: [leaked],
+      qualityNote: leaked,
+    });
+
+    const result = assembleOutfits({ looks: [look], note: leaked }, context);
+    const [outfit] = result.accepted;
+    const visible = JSON.stringify([
+      outfit?.narrative,
+      [...(outfit?.whyByGarmentId.values() ?? [])],
+      result.note,
+    ]);
+    const jeanName = context.garmentsByShortId.get(jean)?.name ?? '';
+
+    expect(visible).not.toMatch(/\bg\d+\b/);
+    expect(outfit?.narrative.description).toBe(`Con ${jeanName} funciona.`);
+    expect(result.note).toBe(`Con ${jeanName} funciona.`);
+  });
 });

@@ -8,6 +8,12 @@
       </div>
       <h3 class="serif gap-title">{{ gap().description }}</h3>
       <div class="gap-badges">
+        <span
+          class="badge"
+          [class.badge-need]="gap().necessity === 'ESSENTIAL'"
+          data-test="badge-necessity-gapcard"
+          >{{ labels.gapNecessity[gap().necessity] }}</span
+        >
         <span class="gap-swatch" [style.background]="gap().colorHex" aria-hidden="true"></span>
         <span class="badge">{{ gap().colorName }}</span>
         @if (unlockedText(); as unlocked) {

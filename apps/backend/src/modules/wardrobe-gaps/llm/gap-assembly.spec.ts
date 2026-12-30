@@ -26,6 +26,9 @@ function makeHypothesis(id: string, overrides: Partial<GapHypothesis> = {}): Gap
     colorName: 'Negro',
     colorHex: '#1a1815',
     formality: 4,
+    necessity: 'ESSENTIAL',
+    wornWith: ['Camisa blanca', 'Jean azul'],
+    wornForLabel: 'Clásico a 13 °C',
     unlockedOutfitsEstimate: 3,
     newlyCoveredScenarioIds: [],
     scoreGain: 8,
@@ -100,5 +103,29 @@ describe('assembleGaps', () => {
 
     expect(result.accepted).toEqual([]);
     expect(result.discarded).toEqual([]);
+  });
+
+  it('lo que falta va siempre delante de lo que sólo da más opciones', () => {
+    const hypotheses = [
+      makeHypothesis('h1', { necessity: 'UPGRADE' }),
+      makeHypothesis('h2', { necessity: 'ESSENTIAL' }),
+    ];
+
+    const result = assembleGaps(makeDraft([makeGapDraft('h1'), makeGapDraft('h2')]), hypotheses);
+
+    expect(result.accepted.map(gap => gap.hypothesis.id)).toEqual(['h2', 'h1']);
+    expect(result.accepted.map(gap => gap.priority)).toEqual([1, 2]);
+  });
+
+  it('un id que se escape al texto se cambia por la prenda, también en la nota', () => {
+    const draft: GapsDraft = {
+      gaps: [makeGapDraft('h1', { reason: 'Con h1 llegas a una cena.' })],
+      note: 'No incluyo h1.',
+    };
+
+    const result = assembleGaps(draft, [makeHypothesis('h1')]);
+
+    expect(result.accepted[0]?.reason).toBe('Con blazer negro llegas a una cena.');
+    expect(result.note).toBe('No incluyo blazer negro.');
   });
 });

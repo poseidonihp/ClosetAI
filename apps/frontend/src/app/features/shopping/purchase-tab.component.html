@@ -80,6 +80,7 @@
             (removed)="remove(candidate)"
             (forgotten)="forget(candidate)"
             (alternativeOpened)="alternativeOpened.emit()"
+            (garmentPreviewed)="openPreview($event)"
           />
         }
       </section>
@@ -123,6 +124,7 @@
             (removed)="remove(candidate)"
             (forgotten)="forget(candidate)"
             (alternativeOpened)="alternativeOpened.emit()"
+            (garmentPreviewed)="openPreview($event)"
           />
         }
       </section>
@@ -156,5 +158,13 @@
     [initialFiles]="open.files"
     [mode]="open.mode"
     (closed)="closeDialog()"
+  />
+}
+
+@if (preview(); as open) {
+  <closet-garment-preview
+    [garment]="open.garment"
+    [context]="open.context"
+    (closed)="preview.set(null)"
   />
 }

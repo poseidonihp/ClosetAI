@@ -2,6 +2,7 @@ import type { Garment, PurchaseAlternative } from '@closetai/shared-types';
 import type { IOpenGapRef } from '../purchase-advice.types';
 import type { AdviceDraft } from './advice.contract';
 import type { IAssembledAdvice } from './advice.types';
+import { replaceShortIds } from '../../../common/short-ids';
 
 /**
  * Validación y ensamblado de lo que devuelve el redactor del veredicto.
@@ -29,6 +30,7 @@ export function assembleAdvice(
   const pairedGarmentIds: string[] = [];
   const discarded: string[] = [];
   const used = new Set<string>();
+  const namesByShortId = toNames(garmentsByShortId, gapsByShortId);
 
   for (const [index, shortId] of draft.pairedGarmentIds.entries()) {
     const garment = garmentsByShortId.get(shortId);
@@ -45,11 +47,27 @@ export function assembleAdvice(
   return {
     discarded,
     pairedGarmentIds,
-    headline: draft.headline,
-    reason: draft.reason,
-    stylingNotes: [...draft.stylingNotes],
-    alternative: resolveAlternative(draft, gapsByShortId, discarded),
+    headline: replaceShortIds(draft.headline, namesByShortId),
+    reason: replaceShortIds(draft.reason, namesByShortId),
+    stylingNotes: draft.stylingNotes.map(note => replaceShortIds(note, namesByShortId)),
+    alternative: resolveAlternative(draft, gapsByShortId, namesByShortId, discarded),
   };
+}
+
+/**
+ * Nombre visible de cada id corto que viajó al modelo.
+ * @param {ReadonlyMap<string, Garment>} garmentsByShortId - Id corto → prenda real.
+ * @param {ReadonlyMap<string, IOpenGapRef>} gapsByShortId - Id corto → brecha real.
+ * @returns {Map<string, string>}
+ */
+function toNames(
+  garmentsByShortId: ReadonlyMap<string, Garment>,
+  gapsByShortId: ReadonlyMap<string, IOpenGapRef>,
+): Map<string, string> {
+  return new Map([
+    ...[...garmentsByShortId].map(([id, garment]): [string, string] => [id, garment.name]),
+    ...[...gapsByShortId].map(([id, gap]): [string, string] => [id, gap.description]),
+  ]);
 }
 
 /**
@@ -58,15 +76,17 @@ export function assembleAdvice(
  * `OPEN`, y sin esa copia el texto quedaría citando algo que ya no existe.
  * @param {AdviceDraft} draft - Respuesta del modelo.
  * @param {ReadonlyMap<string, IOpenGapRef>} gapsByShortId - Id corto → brecha real.
+ * @param {ReadonlyMap<string, string>} namesByShortId - Id corto → nombre visible.
  * @param {string[]} discarded - Acumulador de descartes, que se rellena aquí.
  * @returns {PurchaseAlternative | null}
  */
 function resolveAlternative(
   draft: AdviceDraft,
   gapsByShortId: ReadonlyMap<string, IOpenGapRef>,
+  namesByShortId: ReadonlyMap<string, string>,
   discarded: string[],
 ): PurchaseAlternative | null {
-  const note = (draft.alternativeNote ?? '').trim();
+  const note = replaceShortIds((draft.alternativeNote ?? '').trim(), namesByShortId);
   if (draft.alternativeGapId === null) {
     if (note.length > 0) {
       discarded.push(orphanNoteMessage);

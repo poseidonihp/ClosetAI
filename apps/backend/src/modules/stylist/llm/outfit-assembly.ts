@@ -1,4 +1,5 @@
 import type { Garment, LookScoreLine, ReferenceBrands } from '@closetai/shared-types';
+import { replaceShortIds } from '../../../common/short-ids';
 import type { IEngineInput } from '../engine/engine.types';
 import { buildDraft, draftKey, garmentIds, type IOutfitDraft } from '../engine/outfit-draft';
 import { scoreOutfit } from '../engine/outfit-scoring';
@@ -39,6 +40,7 @@ export interface IAssembledOutfit {
 export interface IAssemblyResult {
   accepted: IAssembledOutfit[];
   discarded: string[];
+  note: string | null;
 }
 
 const unknownGarmentReason = 'citaba una prenda que no estaba entre las disponibles';
@@ -56,12 +58,9 @@ export function assembleOutfits(draft: StylistDraft, context: IAssemblyContext):
   const accepted: IAssembledOutfit[] = [];
   const discarded: string[] = [];
   const seen = new Set<string>();
+  const readable = withGarmentNames(draft, context.garmentsByShortId);
 
-  // El tope de la petición se cuenta sobre los looks **aceptados**, no sobre los que
-  // llegaron. Recortar antes de validar hacía que un primer look inválido dejara la
-  // tanda vacía teniendo detrás otros que sí valían: con un solo look pedido, eso es
-  // pagar la llamada para no recibir nada.
-  for (const [index, look] of draft.looks.entries()) {
+  for (const [index, look] of readable.looks.entries()) {
     if (accepted.length < context.input.request.limit) {
       const outcome = assembleOne(look, context, seen);
       if (outcome.outfit) {
@@ -73,7 +72,34 @@ export function assembleOutfits(draft: StylistDraft, context: IAssemblyContext):
     }
   }
 
-  return { accepted, discarded };
+  return { accepted, discarded, note: readable.note };
+}
+
+/**
+ * Cambia por su nombre los ids cortos que el modelo dejó en el texto.
+ * @param {StylistDraft} draft - Respuesta del modelo, ya validada contra su esquema.
+ * @param {ReadonlyMap<string, Garment>} garmentsByShortId - Id corto → prenda real.
+ * @returns {StylistDraft}
+ */
+function withGarmentNames(
+  draft: StylistDraft,
+  garmentsByShortId: ReadonlyMap<string, Garment>,
+): StylistDraft {
+  const names = new Map([...garmentsByShortId].map(([id, garment]) => [id, garment.name]));
+  const clean = (text: string): string => replaceShortIds(text, names);
+  return {
+    note: draft.note === null ? null : clean(draft.note),
+    looks: draft.looks.map(look => ({
+      ...look,
+      items: look.items.map(item => ({ ...item, why: clean(item.why) })),
+      title: clean(look.title),
+      oneLiner: clean(look.oneLiner),
+      description: clean(look.description),
+      styleNotes: look.styleNotes.map(clean),
+      fitNotes: look.fitNotes.map(clean),
+      qualityNote: look.qualityNote === null ? null : clean(look.qualityNote),
+    })),
+  };
 }
 
 /**

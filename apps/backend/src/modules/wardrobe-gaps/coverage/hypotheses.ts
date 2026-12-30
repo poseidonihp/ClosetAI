@@ -1,8 +1,8 @@
 import {
+  colorFamilyFromHex,
   enumLabels,
   formalityLabel,
-  maxFormality,
-  minFormality,
+  type CoverageSlot,
   type Garment,
   type GarmentSlot,
   type GarmentType,
@@ -15,20 +15,27 @@ import {
   weatherToleranceC,
 } from '../../stylist/engine/engine.constants';
 import { matchesAvoidedColor } from '../../stylist/engine/garment-rules';
+import { preferSuitedTypes } from './audience';
 import {
+  accessoryPriorityFactor,
+  colorRankPenalty,
   hypothesisShortIdPrefix,
   hypotheticalGarmentIdDigits,
   hypotheticalGarmentIdPrefix,
+  leatherColors,
   maxHypotheses,
-  maxRankedHypotheses,
-  maxTypesPerNeed,
+  maxTypesByNeed,
   minScoreGainPoints,
   priorityWeights,
+  repeatedColorPenalty,
   requiredPriorityBonus,
+  upgradeScoreGainBonus,
   versatileColors,
 } from './coverage.constants';
-import type { ICoverageInput, IScenarioRun } from './coverage.types';
-import { measureGarmentImpact, type IGarmentImpact } from './measure';
+import type { ICoverageInput, INeed, IScenarioRun, NeedKind } from './coverage.types';
+import { measureGarmentImpact, type IGarmentImpact, type IWornOutfit } from './measure';
+import { pickOutfit, rankVaried } from './rank-gaps';
+import { varietyNeeds } from './variety-needs';
 
 /**
  * Qué prendas merece la pena probar a añadir, y qué desbloquearía cada una.
@@ -40,25 +47,10 @@ import { measureGarmentImpact, type IGarmentImpact } from './measure';
 
 /** Slots del núcleo que una compra puede arreglar. */
 const coreNeedSlots: readonly GarmentSlot[] = ['TOP', 'BOTTOM', 'FOOTWEAR'];
-
-/**
- * De dónde sale una carencia. `MISSING_SLOT` es la única obligatoria: sin esa
- * prenda no hay look que armar, así que se propone aunque medirla dé cero —con
- * el clóset vacío ninguna prenda suelta desbloquea nada, y eso no significa que
- * no haya nada que comprar.
- */
-type NeedKind = 'MISSING_SLOT' | 'LAYER' | 'FORMALITY';
-
-/** Una carencia de la matriz, antes de traducirla a prendas concretas. */
-interface INeed {
-  kind: NeedKind;
-  slot: GarmentSlot;
-  targetFormality: number;
-  minFormality: number;
-  maxFormality: number;
-  scenarioIds: string[];
-  temperatureC: number;
-}
+/** Carencias que se proponen siempre: sin esa prenda no te puedes vestir. */
+const requiredNeeds: ReadonlySet<NeedKind> = new Set(['MISSING_SLOT', 'LAYER']);
+/** Partes del cuerpo cuyo color se elige entre los del cuero. */
+const leatherSlots: ReadonlySet<GarmentSlot> = new Set(['FOOTWEAR', 'ACCESSORY']);
 
 /** Una prenda hipotética antes de evaluarla. */
 interface IHypothesisDraft {
@@ -71,6 +63,7 @@ interface IHypothesisDraft {
 export interface IHypothesisContext {
   input: ICoverageInput;
   runs: readonly IScenarioRun[];
+  slots: readonly CoverageSlot[];
 }
 
 /**
@@ -79,19 +72,71 @@ export interface IHypothesisContext {
  * @returns {GapHypothesis[]}
  */
 export function buildHypotheses(context: IHypothesisContext): GapHypothesis[] {
-  const drafts = collectNeeds(context.runs)
-    .flatMap(need => toDrafts(need, context))
-    .filter(uniqueDrafts())
-    .filter(draft => !isDismissed(draft, context))
-    .slice(0, maxHypotheses);
+  const drafts: IHypothesisDraft[] = [];
+  for (const need of collectNeeds(context.runs)) {
+    drafts.push(...toDrafts(need, context, drafts));
+  }
 
-  return drafts
-    .map((draft, index) => ({ draft, hypothesis: evaluate(draft, index, context) }))
-    .filter(entry => isWorthBuying(entry.hypothesis, entry.draft.need))
-    .map(entry => entry.hypothesis)
-    .sort((first, second) => second.priorityScore - first.priorityScore)
-    .slice(0, maxRankedHypotheses)
-    .map((hypothesis, index) => ({ ...hypothesis, id: toHypothesisShortId(index) }));
+  const outfitsById = new Map<string, readonly IWornOutfit[]>();
+  const worthBuying = drafts.slice(0, maxHypotheses).flatMap((draft, index) => {
+    const measured = measureGarmentImpact(context, toHypotheticalGarment(draft, index));
+    const hypothesis = toHypothesis(draft, index, measured, context);
+    outfitsById.set(hypothesis.id, outfitsForNeed(measured.competitiveOutfits, draft.need));
+    return isWorthBuying(hypothesis, draft.need) ? [hypothesis] : [];
+  });
+
+  return withVariedOutfits(rankVaried(worthBuying), outfitsById, context).map(
+    (hypothesis, index) => ({ ...hypothesis, id: toHypothesisShortId(index) }),
+  );
+}
+
+/**
+ * Conjuntos de los escenarios que motivaron la carencia; si no hay, todos.
+ * @param {readonly IWornOutfit[]} outfits - Conjuntos que llevan la candidata.
+ * @param {INeed} need - Carencia que la propuso.
+ * @returns {readonly IWornOutfit[]}
+ */
+function outfitsForNeed(outfits: readonly IWornOutfit[], need: INeed): readonly IWornOutfit[] {
+  const relevant = outfits.filter(outfit => need.scenarioIds.includes(outfit.scenarioId));
+  return relevant.length > 0 ? relevant : outfits;
+}
+
+/**
+ * Enseña cada candidata con un buen conjunto: que contraste y no repita prendas.
+ * @remarks El mejor a secas era el mismo para casi todas, y también su texto.
+ * @param {readonly GapHypothesis[]} hypotheses - Candidatas ya ordenadas.
+ * @param {ReadonlyMap<string, readonly IWornOutfit[]>} outfitsById - Conjuntos por candidata.
+ * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
+ * @returns {GapHypothesis[]}
+ */
+function withVariedOutfits(
+  hypotheses: readonly GapHypothesis[],
+  outfitsById: ReadonlyMap<string, readonly IWornOutfit[]>,
+  context: IHypothesisContext,
+): GapHypothesis[] {
+  const shown = new Map<string, number>();
+  const families = new Map(
+    context.input.garments.map(({ id, primaryColorHex }) => [
+      id,
+      colorFamilyFromHex(primaryColorHex),
+    ]),
+  );
+  return hypotheses.map(hypothesis => {
+    const ownFamily = colorFamilyFromHex(hypothesis.colorHex);
+    const outfit = pickOutfit(
+      outfitsById.get(hypothesis.id) ?? [],
+      garmentId => (shown.get(garmentId) ?? 0) + (families.get(garmentId) === ownFamily ? 1 : 0),
+    );
+    if (outfit === null) {
+      return hypothesis;
+    }
+    outfit.companionIds.forEach(id => shown.set(id, (shown.get(id) ?? 0) + 1));
+    return {
+      ...hypothesis,
+      wornWith: namesOf(outfit.companionIds, context),
+      wornForLabel: labelsOf([outfit.scenarioId], context)[0] ?? null,
+    };
+  });
 }
 
 /**
@@ -105,17 +150,23 @@ export function toHypothesisShortId(index: number): string {
 }
 
 /**
+ * Lo que impide vestirse para algún escenario, se pueda proponer una prenda o no.
+ * @param {readonly IScenarioRun[]} runs - Escenarios ya evaluados.
+ * @returns {INeed[]}
+ */
+export function essentialNeeds(runs: readonly IScenarioRun[]): INeed[] {
+  return mergeNeeds(
+    runs.flatMap(run => [...missingSlotNeeds(run), ...layerNeeds(run), ...formalityNeeds(run)]),
+  );
+}
+
+/**
  * Recorre los escenarios y anota qué le falta a cada uno.
  * @param {readonly IScenarioRun[]} runs - Escenarios ya evaluados.
  * @returns {INeed[]}
  */
 function collectNeeds(runs: readonly IScenarioRun[]): INeed[] {
-  const needs = runs.flatMap(run => [
-    ...missingSlotNeeds(run),
-    ...layerNeeds(run),
-    ...formalityNeeds(run),
-  ]);
-  return mergeNeeds(needs);
+  return [...essentialNeeds(runs), ...varietyNeeds(runs)];
 }
 
 /**
@@ -140,6 +191,7 @@ function toNeed(
     maxFormality: range.max,
     scenarioIds: [run.spec.id],
     temperatureC: run.spec.temperatureC,
+    isTooFormal: false,
   };
 }
 
@@ -154,12 +206,13 @@ function missingSlotNeeds(run: IScenarioRun): INeed[] {
 }
 
 /**
- * Falta de abrigo cuando la temperatura sí lo pide.
+ * Falta de abrigo cuando la temperatura sí lo pide y ya hay base que abrigar.
  * @param {IScenarioRun} run - Escenario evaluado.
  * @returns {INeed[]}
  */
 function layerNeeds(run: IScenarioRun): INeed[] {
-  if (!run.scenario.needsLayer || run.scenario.hasLayer) {
+  const hasBase = run.scenario.missingSlots.length === 0;
+  if (!hasBase || !run.scenario.needsLayer || run.scenario.hasLayer) {
     return [];
   }
   return [toNeed('LAYER', 'OUTERWEAR', formalityWindowByStyleTag[run.spec.styleTag], run)];
@@ -180,13 +233,10 @@ function formalityNeeds(run: IScenarioRun): INeed[] {
   const window = formalityWindowByStyleTag[run.spec.styleTag];
   const isBelow = best.averageFormality < window.min;
   const target = isBelow ? window.min : window.max;
-  const range = isBelow
-    ? { min: target, max: maxFormality }
-    : { min: minFormality, max: target };
 
   return coreNeedSlots
     .filter(slot => alwaysOffTarget(run.eligible, slot, target, isBelow))
-    .map(slot => toNeed('FORMALITY', slot, range, run));
+    .map(slot => ({ ...toNeed('FORMALITY', slot, window, run), isTooFormal: !isBelow }));
 }
 
 /**
@@ -223,7 +273,7 @@ function alwaysOffTarget(
 function mergeNeeds(needs: readonly INeed[]): INeed[] {
   const merged = new Map<string, INeed>();
   for (const need of needs) {
-    const key = `${need.kind}:${need.slot}:${need.minFormality}:${need.maxFormality}`;
+    const key = `${need.kind}:${need.slot}:${need.minFormality}:${need.maxFormality}:${need.isTooFormal}`;
     const current = merged.get(key);
     if (!current) {
       merged.set(key, { ...need, scenarioIds: [...need.scenarioIds] });
@@ -241,19 +291,40 @@ function mergeNeeds(needs: readonly INeed[]): INeed[] {
  * Traduce una carencia a prendas concretas del catálogo, con su color.
  * @param {INeed} need - Carencia detectada.
  * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
+ * @param {readonly IHypothesisDraft[]} chosen - Prendas ya propuestas por otras carencias.
  * @returns {IHypothesisDraft[]}
  */
-function toDrafts(need: INeed, context: IHypothesisContext): IHypothesisDraft[] {
-  return pickTypes(need, context).flatMap(type => {
-    const color = pickColor(type.slot, context);
-    return color === null ? [] : [{ type, need, ...color }];
-  });
+function toDrafts(
+  need: INeed,
+  context: IHypothesisContext,
+  chosen: readonly IHypothesisDraft[],
+): IHypothesisDraft[] {
+  const fresh: IHypothesisDraft[] = [];
+  for (const type of pickTypes(need, context)) {
+    const proposed = [...chosen, ...fresh];
+    const color = pickColor(type.slot, context, proposed);
+    const isNew = !proposed.some(draft => isSameIdea(draft.type, type));
+    if (fresh.length < maxTypesByNeed[need.kind] && isNew && color !== null) {
+      const draft = { type, need, ...color };
+      fresh.push(...(isDismissed(draft, context) ? [] : [draft]));
+    }
+  }
+  return fresh;
 }
 
 /**
- * Tipos del catálogo que encajan con la carencia: el slot que falta, cerca de la
- * formalidad objetivo y cómodos a esa temperatura. Se prefiere lo que el usuario
- * todavía no tiene: una categoría nueva abre más que un duplicado.
+ * Indica si dos tipos resuelven lo mismo: misma parte del cuerpo y formalidad.
+ * @param {GarmentType} first - Primer tipo.
+ * @param {GarmentType} second - Segundo tipo.
+ * @returns {boolean}
+ */
+function isSameIdea(first: GarmentType, second: GarmentType): boolean {
+  return first.slot === second.slot && first.defaultFormality === second.defaultFormality;
+}
+
+/**
+ * Tipos del catálogo que encajan con la carencia, del más al menos adecuado.
+ * @remarks Se prefiere lo que no tiene: una categoría nueva abre más que un duplicado.
  * @param {INeed} need - Carencia detectada.
  * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
  * @returns {GarmentType[]}
@@ -269,11 +340,11 @@ function pickTypes(need: INeed, context: IHypothesisContext): GarmentType[] {
     type =>
       type.defaultFormality >= need.minFormality && type.defaultFormality <= need.maxFormality,
   );
-  const pool = withinRange.length > 0 ? withinRange : candidates;
+  const pool = withinRange.length > 0 || need.kind === 'VARIETY' ? withinRange : candidates;
 
-  return [...pool]
-    .sort((first, second) => compareTypes(first, second, need.targetFormality, owned))
-    .slice(0, maxTypesPerNeed);
+  return preferSuitedTypes(pool, context.input.profile).sort((first, second) =>
+    compareTypes(first, second, need.targetFormality, owned),
+  );
 }
 
 /**
@@ -318,35 +389,59 @@ function fitsTemperature(type: GarmentType, temperatureC: number): boolean {
 }
 
 /**
- * Colores versátiles que el usuario no ha marcado como evitados.
+ * Colores de una lista que el usuario no ha marcado como evitados.
  * @param {readonly string[]} avoidedColors - Colores que el usuario evita.
+ * @param {typeof versatileColors} [colors=versatileColors] - Colores entre los que elegir.
  * @returns {typeof versatileColors}
  */
-export function allowedColors(avoidedColors: readonly string[]): typeof versatileColors {
-  return versatileColors.filter(color => !matchesAvoidedColor(color.name, color.hex, avoidedColors));
+export function allowedColors(
+  avoidedColors: readonly string[],
+  colors: typeof versatileColors = versatileColors,
+): typeof versatileColors {
+  return colors.filter(color => !matchesAvoidedColor(color.name, color.hex, avoidedColors));
 }
 
 /**
- * Elige el color de la prenda hipotética: el que mejor armoniza con lo que el
- * usuario ya tiene en los **otros** slots. Comparar contra el mismo slot no dice
- * nada —esa prenda no se lleva consigo misma— y así cada brecha sale con un color
- * pensado para su sitio en el conjunto.
+ * Colores posibles para una parte del cuerpo, sin los que el usuario evita.
+ * @remarks Si evita todos los del cuero valen los versátiles: sin color no hay sugerencia.
+ * @param {GarmentSlot} slot - Slot de la prenda hipotética.
+ * @param {readonly string[]} avoidedColors - Colores que el usuario evita.
+ * @returns {typeof versatileColors}
+ */
+function colorsFor(slot: GarmentSlot, avoidedColors: readonly string[]): typeof versatileColors {
+  const leather = leatherSlots.has(slot) ? allowedColors(avoidedColors, leatherColors) : [];
+  return leather.length > 0 ? leather : allowedColors(avoidedColors);
+}
+
+/**
+ * Elige el color que mejor armoniza con el resto y que menos se repite.
+ * @remarks Los neutros empatan en armonía: sin la repetición todo salía negro.
  * @param {GarmentSlot} slot - Slot de la prenda hipotética.
  * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
+ * @param {readonly IHypothesisDraft[]} proposed - Prendas ya propuestas.
  * @returns {{ colorHex: string; colorName: string } | null}
  */
 function pickColor(
   slot: GarmentSlot,
   context: IHypothesisContext,
+  proposed: readonly IHypothesisDraft[],
 ): { colorHex: string; colorName: string } | null {
-  const palette = context.input.garments
+  const { garments, profile } = context.input;
+  const palette = garments
     .filter(garment => garment.slot !== slot)
     .map(garment => garment.primaryColorHex);
+  const taken = [
+    ...garments.filter(garment => garment.slot === slot).map(garment => garment.primaryColorHex),
+    ...proposed.map(draft => draft.colorHex),
+  ].map(colorFamilyFromHex);
 
   let best: { hex: string; name: string } | null = null;
-  let bestScore = -1;
-  for (const candidate of allowedColors(context.input.profile.avoidedColors)) {
-    const score = harmonyScore([...palette, candidate.hex]).score;
+  let bestScore = Number.NEGATIVE_INFINITY;
+  for (const [rank, candidate] of colorsFor(slot, profile.avoidedColors).entries()) {
+    const family = colorFamilyFromHex(candidate.hex);
+    const repeats = taken.filter(takenFamily => takenFamily === family).length;
+    const penalty = repeats * repeatedColorPenalty + rank * colorRankPenalty;
+    const score = harmonyScore([...palette, candidate.hex]).score - penalty;
     if (score > bestScore) {
       best = candidate;
       bestScore = score;
@@ -356,49 +451,33 @@ function pickColor(
 }
 
 /**
- * Filtro que descarta hipótesis repetidas de tipo y color.
- * @returns {(draft: IHypothesisDraft) => boolean}
- */
-function uniqueDrafts(): (draft: IHypothesisDraft) => boolean {
-  const seen = new Set<string>();
-  return draft => {
-    const key = `${draft.type.id}:${draft.colorHex}`;
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    return true;
-  };
-}
-
-/**
- * Indica si el usuario ya descartó esta misma brecha.
+ * Indica si el usuario ya descartó este tipo de prenda, en cualquier color.
+ * @remarks El color depende de las demás propuestas y cambia de un análisis a otro.
  * @param {IHypothesisDraft} draft - Prenda hipotética.
  * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
  * @returns {boolean}
  */
 function isDismissed(draft: IHypothesisDraft, context: IHypothesisContext): boolean {
-  return context.input.dismissed.some(
-    gap => gap.garmentTypeId === draft.type.id && gap.colorHex === draft.colorHex,
-  );
+  return context.input.dismissed.some(gap => gap.garmentTypeId === draft.type.id);
 }
 
 /**
- * Mete la prenda hipotética en el clóset, vuelve a pasar el motor por todos los
- * escenarios y cuenta la diferencia.
+ * Reúne lo que se sabe de una prenda hipotética ya medida.
  * @param {IHypothesisDraft} draft - Prenda hipotética.
- * @param {number} index - Posición, para el id sintético de la prenda.
+ * @param {number} index - Posición, para el id corto provisional.
+ * @param {IGarmentImpact} measured - Lo que midió el motor al añadirla.
  * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
  * @returns {GapHypothesis}
  */
-function evaluate(
+function toHypothesis(
   draft: IHypothesisDraft,
   index: number,
+  measured: IGarmentImpact,
   context: IHypothesisContext,
 ): GapHypothesis {
-  const measured = measureGarmentImpact(context, toHypotheticalGarment(draft, index));
-  const required = draft.need.kind === 'MISSING_SLOT';
   return {
+    wornWith: [],
+    wornForLabel: null,
     scoreGain: measured.scoreGain,
     newlyCoveredScenarioIds: measured.newlyCoveredScenarioIds,
     unlockedOutfitsEstimate: measured.unlockedOutfitsEstimate,
@@ -410,39 +489,48 @@ function evaluate(
     colorHex: draft.colorHex,
     colorName: draft.colorName,
     formality: draft.type.defaultFormality,
-    priorityScore: toPriorityScore(measured) + (required ? requiredPriorityBonus : 0),
-    rationale: describe(draft, measured, context),
+    necessity: draft.need.kind === 'VARIETY' ? 'UPGRADE' : 'ESSENTIAL',
+    priorityScore: toPriorityScore(measured, draft.need),
+    rationale: describe(draft, context),
   };
 }
 
 /**
- * Prioridad calculada: cubrir un escenario que hoy no da nada pesa mucho más que
- * añadir una combinación a uno que ya funcionaba.
+ * Prioridad dentro de su grupo: necesidades y mejoras se ordenan por separado.
+ * @remarks Una mejora vale por los conjuntos que quedan a la altura de los de hoy.
  * @param {IGarmentImpact} measured - Medidas del motor.
+ * @param {INeed} need - Carencia que la propuso.
  * @returns {number}
  */
-function toPriorityScore(measured: IGarmentImpact): number {
+function toPriorityScore(measured: IGarmentImpact, need: INeed): number {
+  if (need.kind === 'VARIETY') {
+    const slotFactor = need.slot === 'ACCESSORY' ? accessoryPriorityFactor : 1;
+    const gainFactor = 1 + measured.scoreGain * upgradeScoreGainBonus;
+    return measured.competitiveOutfits.length * gainFactor * slotFactor;
+  }
   return (
     measured.newlyCoveredScenarioIds.length * priorityWeights.newlyCoveredScenario +
     measured.unlockedOutfitsEstimate * priorityWeights.unlockedOutfit +
-    measured.scoreGain * priorityWeights.scoreGainPoint
+    measured.scoreGain * priorityWeights.scoreGainPoint +
+    (requiredNeeds.has(need.kind) ? requiredPriorityBonus : 0)
   );
 }
 
 /**
- * Indica si la prenda hipotética aporta lo bastante como para proponer una
- * compra. Lo que no desbloquea nada ni mejora ningún conjunto no es una brecha.
- *
- * Un slot vacío es la excepción y tiene que serlo: con el clóset a medias
- * ninguna prenda **suelta** desbloquea nada —hacen falta las tres a la vez— y
- * medir eso literalmente diría que no hay nada que comprar.
+ * Indica si la prenda aporta lo bastante como para proponer una compra.
+ * @remarks Lo obligatorio pasa siempre: medido por separado puede dar cero.
  * @param {GapHypothesis} hypothesis - Prenda hipotética ya evaluada.
  * @param {INeed} need - Carencia que la propuso.
  * @returns {boolean}
  */
 function isWorthBuying(hypothesis: GapHypothesis, need: INeed): boolean {
+  if (requiredNeeds.has(need.kind)) {
+    return true;
+  }
+  if (need.kind === 'VARIETY') {
+    return hypothesis.priorityScore > 0;
+  }
   return (
-    need.kind === 'MISSING_SLOT' ||
     hypothesis.unlockedOutfitsEstimate > 0 ||
     hypothesis.newlyCoveredScenarioIds.length > 0 ||
     hypothesis.scoreGain >= minScoreGainPoints
@@ -450,38 +538,86 @@ function isWorthBuying(hypothesis: GapHypothesis, need: INeed): boolean {
 }
 
 /**
- * Redacta por qué el cálculo propuso la prenda, con sus números.
+ * Redacta qué hueco llena la prenda. Sin números: ésos ya van en la tarjeta.
  * @param {IHypothesisDraft} draft - Prenda hipotética.
- * @param {IGarmentImpact} measured - Medidas del motor.
  * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
  * @returns {string}
  */
-function describe(
-  draft: IHypothesisDraft,
-  measured: IGarmentImpact,
-  context: IHypothesisContext,
-): string {
-  const parts: string[] = [];
-  if (measured.unlockedOutfitsEstimate > 0) {
-    parts.push(`abre ${measured.unlockedOutfitsEstimate} conjunto(s) que hoy no puedes armar`);
+function describe(draft: IHypothesisDraft, context: IHypothesisContext): string {
+  const { need, type } = draft;
+  const slotLabel = enumLabels.garmentSlot[type.slot].toLowerCase();
+  const formality = formalityLabel(type.defaultFormality).toLowerCase();
+  const formalityProblem = need.isTooFormal
+    ? 'Los conjuntos de hoy resultan demasiado formales para'
+    : 'Ningún conjunto de hoy llega a la formalidad de';
+  const descriptions = {
+    MISSING_SLOT: describeMissingSlot(need, context),
+    LAYER: `A ${need.temperatureC} °C hace falta una capa y no tiene ninguna disponible.`,
+    FORMALITY: `${formalityProblem} estos estilos: ${stylesOf(need, context)}.`,
+    VARIETY:
+      type.slot === 'ACCESSORY'
+        ? 'No tiene ningún accesorio.'
+        : `No tiene nada ${formality} en ${slotLabel}, y sus estilos lo piden.`,
+  } satisfies Record<NeedKind, string>;
+  return descriptions[need.kind];
+}
+
+/**
+ * Explica un slot obligatorio sin prendas, sin negar las que el usuario sí tiene.
+ * @remarks El slot puede estar lleno y fallar sólo a una de las temperaturas.
+ * @param {INeed} need - Carencia detectada.
+ * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
+ * @returns {string}
+ */
+function describeMissingSlot(need: INeed, context: IHypothesisContext): string {
+  const slotLabel = enumLabels.garmentSlot[need.slot].toLowerCase();
+  const temperatures = temperaturesOf(need, context).join(' y ');
+  const hasGarments = context.slots.some(
+    ({ slot, availableCount }) => slot === need.slot && availableCount > 0,
+  );
+  if (hasGarments) {
+    return `A ${temperatures} °C no le sirve ninguna de sus prendas de ${slotLabel}, y sin una adecuada no puede armar ningún conjunto.`;
   }
-  const covered = labelsOf(measured.newlyCoveredScenarioIds, context);
-  if (covered.length > 0) {
-    parts.push(`deja de dejarte sin nada para ${covered.join(' y ')}`);
-  }
-  if (measured.scoreGain > 0) {
-    parts.push(`sube ${measured.scoreGain} puntos la nota del mejor conjunto`);
-  }
-  const slotLabel = enumLabels.garmentSlot[draft.type.slot].toLowerCase();
-  const formality = formalityLabel(draft.type.defaultFormality).toLowerCase();
-  const head = `Como ${slotLabel} de formalidad ${formality}`;
-  if (parts.length > 0) {
-    return `${head}, ${parts.join('; ')}.`;
-  }
-  if (draft.need.kind === 'MISSING_SLOT') {
-    return `${head}, cubre un hueco obligatorio: hoy no tienes ninguna prenda de ${slotLabel} y sin ella no se puede armar ningún look.`;
-  }
-  return `${head}, completa la franja de formalidad que hoy no alcanzas.`;
+  const isAlwaysMissing = context.runs.every(run => run.scenario.missingSlots.includes(need.slot));
+  const scope = isAlwaysMissing ? '' : ` a ${temperatures} °C`;
+  return `No tiene ninguna prenda de ${slotLabel} y sin ella no puede armar ningún conjunto${scope}.`;
+}
+
+/**
+ * Temperaturas de los escenarios que motivaron la carencia, de menor a mayor.
+ * @param {INeed} need - Carencia detectada.
+ * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
+ * @returns {number[]}
+ */
+function temperaturesOf(need: INeed, context: IHypothesisContext): number[] {
+  const temperatures = context.runs
+    .filter(run => need.scenarioIds.includes(run.spec.id))
+    .map(run => run.spec.temperatureC);
+  return [...new Set(temperatures)].sort((first, second) => first - second);
+}
+
+/**
+ * Estilos de los escenarios que motivaron la carencia, sin repetir.
+ * @param {INeed} need - Carencia detectada.
+ * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
+ * @returns {string}
+ */
+function stylesOf(need: INeed, context: IHypothesisContext): string {
+  const styles = context.runs
+    .filter(run => need.scenarioIds.includes(run.spec.id))
+    .map(run => enumLabels.styleArchetype[run.spec.styleTag].toLowerCase());
+  return [...new Set(styles)].join(', ');
+}
+
+/**
+ * Nombres de las prendas indicadas, en el orden en que se llevan.
+ * @param {readonly string[]} garmentIds - Prendas a nombrar.
+ * @param {IHypothesisContext} context - Clóset, catálogo y escenarios.
+ * @returns {string[]}
+ */
+function namesOf(garmentIds: readonly string[], context: IHypothesisContext): string[] {
+  const names = new Map(context.input.garments.map(garment => [garment.id, garment.name]));
+  return garmentIds.flatMap(garmentId => names.get(garmentId) ?? []);
 }
 
 /**
@@ -491,9 +627,7 @@ function describe(
  * @returns {string[]}
  */
 function labelsOf(scenarioIds: readonly string[], context: IHypothesisContext): string[] {
-  return context.runs
-    .filter(run => scenarioIds.includes(run.spec.id))
-    .map(run => run.spec.label.toLowerCase());
+  return context.runs.filter(run => scenarioIds.includes(run.spec.id)).map(run => run.spec.label);
 }
 
 /**

@@ -99,6 +99,35 @@ describe('assembleAdvice', () => {
   });
 });
 
+describe('assembleAdvice - ids en el texto', () => {
+  it('cambia los ids que se le escapan al modelo por el nombre de la prenda', () => {
+    const result = assembleAdvice(
+      makeDraft({
+        headline: 'Estrénala con g1.',
+        reason: 'Tu jean azul (g1) y `g2` son lisos.',
+        stylingNotes: ['Combínala con g1 y g2.'],
+        alternativeGapId: 'b1',
+        alternativeNote: 'b1 te abriga más.',
+      }),
+      garmentsByShortId(),
+      gapsByShortId(),
+    );
+
+    expect(result.headline).toBe('Estrénala con Jean azul.');
+    expect(result.reason).toBe('Tu jean azul y Botas marrones son lisos.');
+    expect(result.stylingNotes).toEqual(['Combínala con Jean azul y Botas marrones.']);
+    expect(result.alternative?.note).toBe('abrigo de lana gris te abriga más.');
+  });
+
+  it('no toca palabras ni medidas que se parecen a un id', () => {
+    const headline = 'Algodón de 180g2, talla bg1 y g99.';
+
+    const result = assembleAdvice(makeDraft({ headline }), garmentsByShortId(), gapsByShortId());
+
+    expect(result.headline).toBe(headline);
+  });
+});
+
 describe('assembleAdvice - la alternativa', () => {
   it('resuelve la brecha propuesta y copia su descripción', () => {
     const result = assembleAdvice(

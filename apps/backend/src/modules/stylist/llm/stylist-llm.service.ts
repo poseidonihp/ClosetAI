@@ -15,7 +15,7 @@ import {
   stylistInstructions,
   stylistPromptVersion,
   type IStylistPromptInput,
-} from './stylist.prompt.v2';
+} from './stylist.prompt.v3';
 
 /**
  * Capa 2 del motor de recomendación: el estilista.
@@ -132,8 +132,8 @@ export interface IStylistResult {
  * por prenda enseñada. Sólo sirven para reservar presupuesto antes de llamar; el
  * costo real sale del `usage` que devuelve la API.
  */
-const expectedBasePromptTokens = 1400;
-const expectedTokensPerGarment = 60;
+const expectedBasePromptTokens = 2200;
+const expectedTokensPerGarment = 70;
 
 const invalidOutputMessage =
   'El estilista devolvió una respuesta que no encaja con el contrato. Puedes reintentarlo.';

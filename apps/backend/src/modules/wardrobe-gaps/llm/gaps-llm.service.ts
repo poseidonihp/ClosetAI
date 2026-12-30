@@ -10,7 +10,7 @@ import {
   gapsInstructions,
   gapsPromptVersion,
   type IGapsPromptInput,
-} from './gaps.prompt.v1';
+} from './gaps.prompt.v2';
 import type { IGapsResult } from './gaps.types';
 
 /**
@@ -120,9 +120,9 @@ export class GapsLlmService {
  * por candidata enseñada. Sólo sirven para reservar presupuesto antes de llamar;
  * el costo real sale del `usage` que devuelve la API.
  */
-const expectedBasePromptTokens = 1200;
+const expectedBasePromptTokens = 1300;
 const expectedTokensPerHypothesis = 70;
-const expectedOutputTokensPerGap = 220;
+const expectedOutputTokensPerGap = 380;
 
 const invalidOutputMessage =
   'El análisis devolvió una respuesta que no encaja con el contrato. Puedes reintentarlo.';

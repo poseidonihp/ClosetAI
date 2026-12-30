@@ -7,14 +7,24 @@ import {
   adviceInstructions,
   buildAdvicePrompt,
   type IAdvicePromptGap,
+  type IAdvicePromptGarment,
   type IAdvicePromptInput,
-} from './advice.prompt.v2';
+} from './advice.prompt.v3';
 
 /**
- * El prompt del veredicto. Lo que se comprueba aquí es lo que la v2 vino a
- * arreglar: que el modelo no repita el veredicto y que sólo pueda proponer lo
- * que de verdad está en la lista de la compra del usuario.
+ * El prompt del veredicto: que el modelo no repita lo que ya está en pantalla,
+ * que hable de prendas por su nombre y que no se invente ninguna compra.
  */
+
+const jean: IAdvicePromptGarment = {
+  shortId: 'g1',
+  name: 'Jean azul',
+  typeName: 'Jean',
+  slotLabel: 'parte de abajo',
+  colorName: 'Azul',
+  patternLabel: 'liso',
+  formality: 2,
+};
 
 const coatGap: IAdvicePromptGap = {
   shortId: 'b1',
@@ -36,6 +46,8 @@ function makeMeasurement(): PurchaseMeasurement {
     verdictReason: 'NO_IMPACT',
     impact: {
       unlockedOutfitsEstimate: 0,
+      newLayerOutfitsEstimate: 0,
+      matchingLayerOutfitsEstimate: 0,
       outfitsUsingItEstimate: 2,
       scoreGainPoints: 1,
       bestOutfitScore: 82,
@@ -66,6 +78,7 @@ function makeInput(overrides: Partial<IAdvicePromptInput> = {}): IAdvicePromptIn
     candidate: makeCandidate('Camisa beige', 'TOP'),
     measurement: makeMeasurement(),
     pairedGarments: [],
+    bestOutfit: null,
     duplicateNames: [],
     openGaps: [],
     hasPhoto: false,
@@ -85,6 +98,20 @@ describe('adviceInstructions', () => {
   it('acota la alternativa a la lista y prohíbe inventarse una compra', () => {
     expect(adviceInstructions).toContain('SU LISTA DE LA COMPRA');
     expect(adviceInstructions).toContain('Nunca propongas algo que no esté ahí');
+  });
+
+  it('exige nombrar las prendas y deja los ids fuera del texto', () => {
+    expect(adviceInstructions).toContain('cada prenda va por su nombre y nunca por su id');
+  });
+
+  it('prohíbe recitar los números que ya están en pantalla', () => {
+    expect(adviceInstructions).toContain('No recites los números');
+  });
+
+  it('distingue los tres veredictos: "Opcional" no es un no', () => {
+    expect(adviceInstructions).toContain('"Te la recomiendo":');
+    expect(adviceInstructions).toContain('"Opcional":');
+    expect(adviceInstructions).toContain('"No te la recomiendo":');
   });
 
   it('no deja describir a la persona de la foto', () => {
@@ -130,6 +157,43 @@ describe('buildAdvicePrompt', () => {
     const prompt = buildAdvicePrompt(makeInput());
 
     expect(prompt).toContain('Entra en 2 conjunto(s)');
-    expect(prompt).toContain('De ésos, 0 son imposibles sin ella');
+    expect(prompt).toContain('Sube 1 punto(s)');
+  });
+
+  it('cuenta con palabras lo que vale cero, para que nadie lo recite', () => {
+    const prompt = buildAdvicePrompt(makeInput());
+
+    expect(prompt).toContain('Ninguno es imposible sin ella');
+    expect(prompt).not.toMatch(/\b0 (son|punto)/);
+  });
+
+  it('no dice que una capa no abre nada cuando sí crea conjuntos nuevos', () => {
+    const measurement = makeMeasurement();
+    if (measurement.impact) {
+      measurement.impact.newLayerOutfitsEstimate = 62;
+      measurement.impact.matchingLayerOutfitsEstimate = 28;
+    }
+
+    const prompt = buildAdvicePrompt(makeInput({ measurement }));
+
+    expect(prompt).toContain('Es una capa: abre 62 conjunto(s) nuevos');
+    expect(prompt).toContain('en 28 queda igual o mejor');
+    expect(prompt).not.toContain('Ninguno es imposible sin ella');
+  });
+
+  it('enseña el mejor conjunto del motor con los ids de la lista', () => {
+    const prompt = buildAdvicePrompt(
+      makeInput({
+        pairedGarments: [jean],
+        bestOutfit: { shortIds: ['g1'], score: 93, scenarioLabel: 'Minimalista a 13 °C' },
+      }),
+    );
+
+    expect(prompt).toContain('g1 · Jean azul (Jean, parte de abajo, Azul, liso, casual)');
+    expect(prompt).toContain('la prenda que está mirando + g1 · 93 de 100 · Minimalista a 13 °C');
+  });
+
+  it('omite el mejor conjunto cuando no entra en ninguno', () => {
+    expect(buildAdvicePrompt(makeInput())).not.toContain('MEJOR CONJUNTO CON ELLA');
   });
 });

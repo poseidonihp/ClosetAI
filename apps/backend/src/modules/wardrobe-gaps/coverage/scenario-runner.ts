@@ -26,7 +26,7 @@ import type { ICoverageInput, IScenarioSpec } from './coverage.types';
  */
 
 /** Slots que pueden hacer de capa dentro de un look. */
-const layerSlots: ReadonlySet<GarmentSlot> = new Set(['MID_LAYER', 'OUTERWEAR']);
+export const layerSlots: ReadonlySet<GarmentSlot> = new Set(['MID_LAYER', 'OUTERWEAR']);
 
 export interface IScenarioOutcome {
   eligible: Garment[];

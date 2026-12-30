@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { GenerateOutfitsRequest } from '@closetai/shared-types';
 import { generateLooks } from '../engine/engine';
 import { maxGarmentsInEnum } from './stylist.contract';
-import { basicCloset, makeGarment, makeInput, makeRequest } from '../engine/engine.fixtures';
+import {
+  basicCloset,
+  makeGarment,
+  makeInput,
+  makeProfile,
+  makeRequest,
+} from '../engine/engine.fixtures';
 import type { IEngineInput } from '../engine/engine.types';
 import { buildStylistInput } from './stylist-input';
 
@@ -192,6 +198,29 @@ describe('buildStylistInput — combinaciones y huella', () => {
     }
   });
 
+  it('la primera combinación es la mejor del motor', () => {
+    const input = makeInput(basicCloset());
+    const [first] = build(input).promptInput.combinations;
+
+    expect(first?.engineScore).toBe(generateLooks(input).scored[0]?.engineScore);
+  });
+
+  it('las combinaciones varían la parte de arriba aunque una puntúe mejor', () => {
+    const shoes = Array.from({ length: 8 }, (_unused, index) =>
+      makeGarment(
+        `cccccccc-cccc-4ccc-8ccc-${String(index).padStart(12, '0')}`,
+        `Tenis ${index}`,
+        'FOOTWEAR',
+      ),
+    );
+    const result = build(makeInput([...basicCloset(), ...shoes]));
+    const topOf = (shortIds: readonly string[]): string | undefined =>
+      shortIds.find(shortId => result.garmentsByShortId.get(shortId)?.slot === 'TOP');
+    const [first, second] = result.promptInput.combinations;
+
+    expect(topOf(first?.shortIds ?? [])).not.toBe(topOf(second?.shortIds ?? []));
+  });
+
   it('la misma entrada produce siempre la misma huella', () => {
     const first = build(makeInput(basicCloset()));
     const second = build(makeInput(basicCloset()));
@@ -212,5 +241,26 @@ describe('buildStylistInput — combinaciones y huella', () => {
     );
 
     expect(first.candidateSetHash).not.toBe(second.candidateSetHash);
+  });
+});
+
+describe('buildStylistInput — notas de ajuste', () => {
+  it('no manda la nota que sólo cuenta prendas', () => {
+    const result = build(
+      makeInput(basicCloset(), { profile: makeProfile({ preferredFits: ['SLIM'] }) }),
+    );
+
+    expect(result.promptInput.fitNotes).toEqual([]);
+  });
+
+  it('conserva las que nombran una prenda concreta', () => {
+    const result = build(
+      makeInput(basicCloset(), {
+        profile: makeProfile({ heightCm: 162, preferredFits: ['SLIM'] }),
+      }),
+    );
+
+    expect(result.promptInput.fitNotes.length).toBeGreaterThan(0);
+    expect(result.promptInput.fitNotes.every(note => note.startsWith('Con 162 cm'))).toBe(true);
   });
 });

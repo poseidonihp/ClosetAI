@@ -138,7 +138,7 @@ function itemsProperty(garmentShortIds: readonly string[]): JsonSchemaProperty {
     minItems: 1,
     maxItems: maxItemsPerLook,
     description:
-      'Prendas del look. Sólo ids de la lista CANDIDATOS y sin repetir ninguna dentro del mismo look.',
+      'Prendas del look. Sólo ids de PRENDAS DISPONIBLES y sin repetir ninguna dentro del mismo look.',
     items: {
       type: 'object',
       additionalProperties: false,
@@ -149,7 +149,10 @@ function itemsProperty(garmentShortIds: readonly string[]): JsonSchemaProperty {
           enum: [...garmentShortIds],
           description: 'Id corto de la prenda. No existe ninguna prenda fuera de esta lista.',
         },
-        why: stringProperty(maxWhyLength, 'Qué aporta esta prenda al look, en español.'),
+        why: stringProperty(
+          maxWhyLength,
+          'El rasgo de esta prenda por el que está en el look y no otra parecida. Sin ids.',
+        ),
       },
     },
   };
@@ -163,11 +166,17 @@ function itemsProperty(garmentShortIds: readonly string[]): JsonSchemaProperty {
 function lookProperty(garmentShortIds: readonly string[]): JsonSchemaProperty {
   const properties: Record<string, JsonSchemaProperty> = {
     items: itemsProperty(garmentShortIds),
-    title: stringProperty(maxTitleLength, 'Título corto del look, en español.'),
-    oneLiner: stringProperty(maxOneLinerLength, 'Una frase que resuma el look.'),
+    title: stringProperty(
+      maxTitleLength,
+      'Título corto que distinga este look de los otros. Sin ids.',
+    ),
+    oneLiner: stringProperty(
+      maxOneLinerLength,
+      'Para qué momento es y qué impresión da, en una frase.',
+    ),
     description: stringProperty(
       maxDescriptionLength,
-      'Uno o dos párrafos cortos explicando el look con las prendas que lleva.',
+      'Dos o tres frases: cómo se relacionan las prendas, por su nombre y nunca por su id, y qué lo separa de los otros looks.',
     ),
     occasions: {
       type: 'array',
@@ -179,17 +188,17 @@ function lookProperty(garmentShortIds: readonly string[]): JsonSchemaProperty {
     styleNotes: stringArray(
       maxStyleNotesPerLook,
       maxNoteLength,
-      'Notas de estilo ancladas a las prendas reales del look.',
+      'De una a tres cosas que hacer al ponérselo, sin repetir acción entre looks. Prendas por su nombre, sin ids.',
     ),
     fitNotes: stringArray(
       maxFitNotesPerLook,
       maxNoteLength,
-      'Notas de ajuste a partir de las que te doy resueltas. Nunca inventes medidas ni describas el cuerpo.',
+      'Una o dos notas sobre los cortes de este look, distintas de las de los otros. Sin contar prendas, inventar medidas ni describir el cuerpo.',
     ),
     referenceBrands: referenceBrandsProperty(),
     qualityNote: nullableString(
       maxNoteLength,
-      'Un compromiso real del look, o null si no tiene peros. Nunca un porcentaje.',
+      'El punto débil real del look y cómo disimularlo, o null. Nunca un porcentaje ni tus reglas internas.',
     ),
   };
   return {
@@ -212,7 +221,7 @@ export function buildStylistContract(garmentShortIds: readonly string[]): IStyli
       maxItems: maxLooksPerResponse,
       items: lookProperty(garmentShortIds),
       description:
-        'Los looks elegidos. Puede traer menos de los pedidos si los candidatos no dan para más variedad, o ninguno si ninguno sirve.',
+        'Los looks que se piden. Menos sólo si la ropa no da para más, y entonces `note` lo explica.',
     },
     note: nullableString(
       maxNoteLength,

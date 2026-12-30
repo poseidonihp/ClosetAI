@@ -1,3 +1,5 @@
+import type { Garment } from '@closetai/shared-types';
+
 /**
  * Las dos mitades de "Qué comprar". Son preguntas distintas sobre el mismo
  * clóset: qué te falta en abstracto y si te conviene esta prenda concreta.
@@ -23,6 +25,18 @@ export const shoppingTabs: readonly IShoppingTabOption[] = [
  * gratis, y pedir el veredicto tarda segundos y cuesta.
  */
 export type PurchaseAction = 'measure' | 'evaluate' | 'status' | 'remove';
+
+/** Prenda del clóset que se quiere ver y por qué se nombró. */
+export interface IGarmentPreviewRequest {
+  garmentId: string;
+  context: string;
+}
+
+/** Prenda del clóset abierta en la vista previa, ya resuelta. */
+export interface IOpenPreview {
+  garment: Garment;
+  context: string;
+}
 
 /** La candidata sobre la que hay algo en vuelo, y qué. */
 export interface IPurchaseBusy {

@@ -1,0 +1,74 @@
+<div
+  #overlay
+  class="preview-overlay"
+  role="dialog"
+  aria-modal="true"
+  tabindex="-1"
+  data-test="div-garmentpreview-modal"
+  [attr.aria-label]="'Vista previa de ' + garment().name"
+>
+  <button
+    type="button"
+    class="preview-backdrop"
+    data-test="action-dismisspreview-modal"
+    aria-label="Cerrar la vista previa"
+    tabindex="-1"
+    (click)="closed.emit()"
+  ></button>
+
+  <div class="preview-slot">
+    <closet-dialog
+      [title]="garment().name"
+      [subtitle]="context()"
+      widthClass="w-[min(620px,96vw)]"
+      (closed)="closed.emit()"
+    >
+      <div dialog-body class="preview-body">
+        @if (cover(); as photo) {
+          <img
+            class="preview-photo"
+            data-test="img-garmentpreview-modal"
+            [src]="photo.url"
+            [alt]="garment().name"
+            [attr.width]="photo.width"
+            [attr.height]="photo.height"
+          />
+        } @else {
+          <div class="preview-photo preview-photo-empty" data-test="div-nophoto-modal">
+            Esta prenda no tiene foto
+          </div>
+        }
+
+        <div class="preview-details">
+          <p class="preview-color">
+            <span
+              class="preview-swatch"
+              [style.background]="garment().primaryColorHex"
+              aria-hidden="true"
+            ></span>
+            {{ garment().primaryColorName }}
+          </p>
+          <dl class="preview-list">
+            @for (detail of details(); track detail.label) {
+              <div>
+                <dt class="uplabel">{{ detail.label }}</dt>
+                <dd>{{ detail.value }}</dd>
+              </div>
+            }
+          </dl>
+        </div>
+      </div>
+
+      <div dialog-footer class="contents">
+        <button
+          type="button"
+          class="pill"
+          data-test="action-closepreview-modal"
+          (click)="closed.emit()"
+        >
+          Cerrar
+        </button>
+      </div>
+    </closet-dialog>
+  </div>
+</div>

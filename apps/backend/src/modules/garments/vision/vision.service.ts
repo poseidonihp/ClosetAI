@@ -7,7 +7,7 @@ import { AiProviderError, OpenAiClient } from '../../ai/openai.client';
 import { estimateCostUsd, type ITokenUsage } from '../../ai/openai-pricing';
 import { GarmentTypesService } from '../../garment-types/garment-types.service';
 import { buildVisionContract, parseVisionAttributes, visionSchemaName } from './vision.contract';
-import { buildVisionPrompt, visionInstructions } from './vision.prompt.v4';
+import { buildVisionPrompt, visionInstructions } from './vision.prompt.v5';
 import type { IVisionImage, IVisionResult } from './vision.types';
 
 /**
@@ -16,7 +16,7 @@ import type { IVisionImage, IVisionResult } from './vision.types';
  */
 const expectedImageTokensByDetail = { low: 1500, auto: 3500, high: 7000 } as const;
 /** Instrucciones más catálogo de tipos, redondeado hacia arriba. */
-const expectedPromptTokens = 1800;
+const expectedPromptTokens = 4500;
 
 const invalidOutputMessage =
   'El modelo devolvió unos atributos que no encajan con el catálogo. Puedes reintentarlo.';
@@ -82,10 +82,7 @@ export class VisionService {
     const response = await this._openai.createStructured({
       model: this.model,
       instructions: visionInstructions,
-      prompt: buildVisionPrompt(
-        catalog.map(type => ({ slug: type.slug, name: type.name, slot: type.slot })),
-        images.length,
-      ),
+      prompt: buildVisionPrompt(catalog, images.length),
       images: images.map(image => ({
         detail,
         mimeType: image.mimeType,

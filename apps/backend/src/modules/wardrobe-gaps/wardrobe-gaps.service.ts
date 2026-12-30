@@ -8,12 +8,15 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { Prisma, type AiJob } from '@prisma/client';
+import { z } from 'zod';
 import {
+  GapNecessityEnum,
   ReferenceBrandsSchema,
   coverageVersion,
   gapSnapshotVersion,
   type AnalyzeGapsResponse,
   type CoverageResponse,
+  type GapNecessity,
   type UpdateWardrobeGap,
   type WardrobeGap,
 } from '@closetai/shared-types';
@@ -29,8 +32,8 @@ import { analyzeCoverage } from './coverage/coverage';
 import type { ICoverageInput, ICoverageResult } from './coverage/coverage.types';
 import { assembleGaps } from './llm/gap-assembly';
 import { GapsLlmService } from './llm/gaps-llm.service';
-import { gapsPromptVersion } from './llm/gaps.prompt.v1';
-import type { IAssembledGap, IGapsResult } from './llm/gaps.types';
+import { gapsPromptVersion } from './llm/gaps.prompt.v2';
+import type { IAssembledGap, IGapAssemblyResult, IGapsResult } from './llm/gaps.types';
 import type { IPersistContext, IRespondParts } from './wardrobe-gaps.types';
 
 const unavailableMessage =
@@ -49,6 +52,11 @@ const idempotencyPrefix = 'gaps';
 const signatureLength = 16;
 /** Brechas que devuelve el listado. Una lista de la compra más larga no se usa. */
 const maxListedGaps = 40;
+
+/** Lo único que `toDto` lee del snapshot de una brecha. */
+const NecessitySnapshotSchema = z.object({
+  hypothesis: z.object({ necessity: GapNecessityEnum }),
+});
 
 /** Relaciones que `toDto` necesita para nombrar el tipo de prenda. */
 const gapInclude = {
@@ -163,7 +171,7 @@ export class WardrobeGapsService {
       costUsd,
       coverage: result.coverage,
       discarded: assembly.discarded,
-      note: WardrobeGapsService._mergeNote(result.note, llmResult, assembly.accepted.length),
+      note: WardrobeGapsService._mergeNote(result.note, assembly),
     });
   }
 
@@ -202,7 +210,7 @@ export class WardrobeGapsService {
       this._garmentTypes.list(),
       this._prisma.wardrobeGap.findMany({
         where: { userId, status: 'DISMISSED' },
-        select: { garmentTypeId: true, colorHex: true },
+        select: { garmentTypeId: true },
       }),
     ]);
 
@@ -250,7 +258,7 @@ export class WardrobeGapsService {
   private static _signature(result: ICoverageResult): string {
     const parts = result.hypotheses.map(
       hypothesis =>
-        `${hypothesis.garmentTypeId}:${hypothesis.colorHex}:${hypothesis.unlockedOutfitsEstimate}:${hypothesis.scoreGain}`,
+        `${hypothesis.garmentTypeId}:${hypothesis.colorHex}:${hypothesis.unlockedOutfitsEstimate}:${hypothesis.scoreGain}:${hypothesis.necessity}:${hypothesis.wornWith.join('+')}`,
     );
     return createHash('sha256')
       .update(
@@ -278,6 +286,18 @@ export class WardrobeGapsService {
     }
     const signature = (snapshot as Record<string, unknown>)['signature'];
     return typeof signature === 'string' ? signature : null;
+  }
+
+  /**
+   * Lee del snapshot si la prenda era necesaria o una mejora.
+   * @remarks Las brechas de `coverage-v1` no lo guardaban y todas eran necesidades.
+   * @private
+   * @param {Prisma.JsonValue} snapshot - Json tal como está guardado.
+   * @returns {GapNecessity}
+   */
+  private static _necessityOf(snapshot: Prisma.JsonValue): GapNecessity {
+    const parsed = NecessitySnapshotSchema.safeParse(snapshot);
+    return parsed.success ? parsed.data.hypothesis.necessity : 'ESSENTIAL';
   }
 
   /**
@@ -507,19 +527,14 @@ export class WardrobeGapsService {
    * Une la nota del cálculo con lo que dijo el modelo.
    * @private
    * @param {string | null} note - Nota del cálculo determinista.
-   * @param {IGapsResult} llmResult - Respuesta del modelo.
-   * @param {number} acceptedCount - Brechas que sobrevivieron a la validación.
+   * @param {IGapAssemblyResult} assembly - Brechas validadas y nota del modelo.
    * @returns {string | null}
    */
-  private static _mergeNote(
-    note: string | null,
-    llmResult: IGapsResult,
-    acceptedCount: number,
-  ): string | null {
-    if (acceptedCount === 0) {
+  private static _mergeNote(note: string | null, assembly: IGapAssemblyResult): string | null {
+    if (assembly.accepted.length === 0) {
       return allDiscardedNote;
     }
-    return note ?? llmResult.draft.note;
+    return note ?? assembly.note;
   }
 
   /**
@@ -576,6 +591,7 @@ export class WardrobeGapsService {
       colorName: gap.colorName,
       colorHex: gap.colorHex,
       formality: gap.formality,
+      necessity: WardrobeGapsService._necessityOf(gap.analysisSnapshot),
       description: gap.description,
       reason: gap.reason,
       unlockedOutfitsEstimate: gap.unlockedOutfitsEstimate,

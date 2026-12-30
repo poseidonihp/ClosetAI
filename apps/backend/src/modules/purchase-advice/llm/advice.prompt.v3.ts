@@ -3,38 +3,28 @@ import {
   formalityLabel,
   type Garment,
   type GarmentSlot,
+  type PurchaseImpact,
   type PurchaseMeasurement,
   type StyleProfile,
 } from '@closetai/shared-types';
 
 /**
- * Prompt de "¿me lo compro?", versión 2.
+ * Prompt de "¿me lo compro?", versión 3. La v2 vive en el historial de git.
  *
- * Va versionado y su versión se guarda en `PurchaseAdvice.promptVersion`: la
- * redacción de un LLM no es reproducible, así que comparar dos versiones sobre la
- * misma prenda exige saber cuál escribió cada veredicto. La v1 vive en el
- * historial de git.
+ * Su versión se guarda en `PurchaseAdvice.promptVersion` para poder comparar redacciones.
  *
- * Lo que arregla la v2: **el modelo no aportaba nada**. Recibía un veredicto ya
- * tomado y sus tres campos de texto lo parafraseaban, cuando la pantalla ya
- * enseña ese veredicto con su etiqueta y sus números al lado. La llamada pagada
- * producía una segunda versión de algo que el usuario ya estaba leyendo.
+ * Lo que arregla la v3, visto en veredictos reales de la v2:
  *
- * Dos decisiones sostienen el resto:
+ * - Escribía ids internos: "combínalo con g6 y g5". Ahora se le exige el nombre.
+ * - Recitaba los números de la pantalla, incluso los ceros: "no sube 0 puntos".
+ * - No conocía el mejor conjunto, así que sus combinaciones no salían del motor.
+ * - Trataba "Opcional" como un no, y dejaba al usuario sin ninguna idea.
  *
- * - **El veredicto sigue siendo del código y ahora además no se repite.** No se le
- *   da al modelo ningún campo donde cambiarlo, y se le prohíbe volver a
- *   enunciarlo: su texto empieza donde el veredicto acaba, en qué hace ahora con
- *   la prenda.
- * - **La alternativa sale de sus brechas, no de la imaginación del modelo.** Lo
- *   único que un algoritmo no sabe decir es "ésta no, pero lo que te falta de
- *   verdad es aquello". Las brechas abiertas ya estaban calculadas y ordenadas por
- *   la Fase 5 y sólo se usaban para un booleano; ahora viajan como ids cortos
- *   `b1..bN` declarados como enum, igual que las prendas.
+ * Se mantiene lo de la v2: el veredicto es del código y la alternativa, de sus brechas.
  */
 
 /** Versión del prompt + esquema del veredicto. Sube si cambia cualquiera de los dos. */
-export const advicePromptVersion = 'advice-v2';
+export const advicePromptVersion = 'advice-v3';
 
 /** Una prenda del usuario tal como se le enseña al modelo. */
 export interface IAdvicePromptGarment {
@@ -43,7 +33,15 @@ export interface IAdvicePromptGarment {
   typeName: string;
   slotLabel: string;
   colorName: string;
+  patternLabel: string;
   formality: number;
+}
+
+/** El conjunto mejor puntuado con la candidata, citado por ids cortos. */
+export interface IAdvicePromptOutfit {
+  shortIds: readonly string[];
+  score: number;
+  scenarioLabel: string;
 }
 
 /** Una brecha abierta, ofrecida como posible alternativa de compra. */
@@ -62,6 +60,8 @@ export interface IAdvicePromptInput {
   measurement: PurchaseMeasurement;
   /** Prendas propias con las que el motor la combinó, ya con su id corto. */
   pairedGarments: readonly IAdvicePromptGarment[];
+  /** Mejor conjunto que midió el motor con ella, o null si no entra en ninguno. */
+  bestOutfit: IAdvicePromptOutfit | null;
   /** Nombres de las prendas propias que harían el mismo papel. */
   duplicateNames: readonly string[];
   /** Brechas abiertas entre las que puede elegir qué comprar en su lugar. */
@@ -73,26 +73,37 @@ export interface IAdvicePromptInput {
 export const adviceInstructions = [
   'Ayudas a alguien que está de pie en una tienda decidiendo si comprarse una prenda concreta.',
   'Un motor determinista ya midió qué pasaría con su clóset si la comprara, y **el veredicto ya está tomado**.',
-  'El usuario lo está viendo en pantalla ahora mismo, con su etiqueta y sus números al lado de tu texto.',
+  'El usuario tiene ese veredicto y sus números en pantalla, justo al lado de tu texto.',
+  'Tú aportas lo que un número no dice: **qué se pone con ella y por qué funciona**.',
   '',
   'Reglas que no puedes romper:',
-  '1. **No repitas el veredicto ni lo parafrasees.** Ya lo leyó. Tu texto empieza donde ese veredicto acaba:',
-  '   qué hace ahora con esta prenda. Un titular que vuelve a decir "no te conviene" ocupa sitio y no informa.',
-  '2. Tampoco lo contradigas ni lo suavices. Si es negativo, todo lo que escribas da por hecho que no la compra.',
-  '3. Sólo existen las prendas de SU CLÓSET, citadas por su id corto (`g1`, `g2`…).',
-  '   No menciones ninguna otra: si no está en esa lista, el usuario no la tiene.',
-  '4. Usa **los números que te doy** y ninguno más. No inventes cuántos conjuntos abre.',
-  '5. `stylingNotes` son hasta tres formas concretas de combinarla, nombrando prendas suyas y distintas entre sí.',
-  '   Déjalas vacías si el veredicto es negativo: nadie quiere consejos para lo que no debería comprar.',
-  '6. `pairedGarmentIds` son las prendas que citas en tus notas. Deja la lista vacía si no citas ninguna.',
-  '7. `alternativeGapId` es qué comprar **en su lugar**, elegido de SU LISTA DE LA COMPRA (`b1`, `b2`…).',
-  '   Rellénalo sólo si el veredicto no es "te la recomiendo" y alguna de esas brechas le sirve más que esta prenda.',
-  '   Ponlo a null si el veredicto es positivo, si no hay lista o si ninguna encaja. Nunca propongas algo que no esté ahí.',
-  '8. `alternativeNote` dice por qué ésa y no la que está mirando, con los números de la lista. Null si no hay alternativa.',
-  '9. Nada de precio, disponibilidad, tiendas, descuentos ni urgencia comercial.',
-  '10. La foto, si la hay, es de la prenda. Describe la prenda y nunca a la persona que pueda aparecer en ella:',
+  '1. **No repitas el veredicto ni lo parafrasees.** Ya lo leyó. Tu texto empieza donde ese veredicto acaba.',
+  '2. Tampoco lo contradigas ni lo suavices.',
+  '3. **No recites los números**: ya los tiene delante. Cita uno sólo si explica una decisión, nunca un cero,',
+  '   y nunca uno que no te haya dado.',
+  '4. Sólo existen las prendas de SU CLÓSET y de LO QUE YA TIENE PARECIDO.',
+  '   No menciones ninguna otra: si no está ahí, el usuario no la tiene.',
+  '5. **En el texto, cada prenda va por su nombre y nunca por su id.** El usuario no sabe qué es `g2`.',
+  '   Escribe "tu jean azul", no "g2" ni "tu jean azul (g2)". Los ids van sólo en `pairedGarmentIds` y `alternativeGapId`.',
+  '6. Lo que cuentas en `headline` y `reason` depende del veredicto:',
+  '   - "Te la recomiendo": con qué la estrena, y por qué funciona con su ropa.',
+  '   - "Opcional": le queda bien pero no la necesita. Di en qué caso le compensa y en cuál no.',
+  '   - "No te la recomiendo": qué hace en su lugar con lo que ya tiene. Da por hecho que no la compra.',
+  '7. El porqué es concreto: color, estampado, corte, formalidad o clima de las prendas que te doy.',
+  '   "Combina muy bien" o "es versátil" no explican nada.',
+  '8. `stylingNotes` son hasta tres conjuntos completos y distintos entre sí: la prenda que está mirando con la base',
+  '   que le falta y el calzado, más una capa si hace fresco, y para qué ocasión o clima.',
+  '   El primero parte del MEJOR CONJUNTO CON ELLA. No inventes un tercero si sólo cambia un detalle.',
+  '   Déjalas vacías si el veredicto es "No te la recomiendo": nadie quiere consejos para lo que no debería comprar.',
+  '9. `pairedGarmentIds` son las prendas que nombras en tus notas. Deja la lista vacía si no nombras ninguna.',
+  '10. `alternativeGapId` es qué comprar **en su lugar**, elegido de SU LISTA DE LA COMPRA (`b1`, `b2`…).',
+  '    Rellénalo sólo si el veredicto no es "Te la recomiendo" y alguna de esas brechas le sirve más que esta prenda.',
+  '    Ponlo a null si el veredicto es positivo, si no hay lista o si ninguna encaja. Nunca propongas algo que no esté ahí.',
+  '11. `alternativeNote` dice por qué ésa y no la que está mirando. Null si no hay alternativa.',
+  '12. Nada de precio, disponibilidad, tiendas, descuentos ni urgencia comercial.',
+  '13. La foto, si la hay, es de la prenda. Describe la prenda y nunca a la persona que pueda aparecer en ella:',
   '    ni su cuerpo, ni su edad, ni su aspecto. No infieras nada que el usuario no te haya declarado.',
-  '11. Escribe en español, en segunda persona, corto y sin adornos.',
+  '14. Escribe en español, en segunda persona, corto y sin adornos.',
 ].join('\n');
 
 /**
@@ -113,6 +124,7 @@ export function buildAdvicePrompt(input: IAdvicePromptInput): string {
       'SU CLÓSET (prendas con las que el motor la combinó)',
       input.pairedGarments.map(describeGarment),
     ),
+    ...block('MEJOR CONJUNTO CON ELLA (medido por el motor)', bestOutfitLines(input.bestOutfit)),
     ...block(
       'LO QUE YA TIENE PARECIDO',
       input.duplicateNames.map(name => `- ${name}`),
@@ -122,7 +134,7 @@ export function buildAdvicePrompt(input: IAdvicePromptInput): string {
       input.openGaps.map(describeGap),
     ),
     '',
-    'Escribe qué hace ahora con esta prenda y, si procede, qué le conviene más de su lista.',
+    'Escribe qué se pone con esta prenda, por qué funciona y, si procede, qué le conviene más de su lista.',
   ].join('\n');
 }
 
@@ -208,9 +220,11 @@ function measurementLines(measurement: PurchaseMeasurement): string[] {
   }
   const lines = [
     `- Entra en ${impact.outfitsUsingItEstimate} conjunto(s) de los que el motor sabe armar.`,
-    `- De ésos, ${impact.unlockedOutfitsEstimate} son imposibles sin ella.`,
-    `- Sube ${impact.scoreGainPoints} punto(s) la nota del mejor conjunto.`,
+    newOutfitsLine(impact),
   ];
+  if (impact.scoreGainPoints > 0) {
+    lines.push(`- Sube ${impact.scoreGainPoints} punto(s) la nota del mejor conjunto.`);
+  }
   if (impact.newlyCoveredScenarioLabels.length > 0) {
     lines.push(`- Con ella podría vestirse para: ${impact.newlyCoveredScenarioLabels.join(', ')}.`);
   }
@@ -221,13 +235,50 @@ function measurementLines(measurement: PurchaseMeasurement): string[] {
 }
 
 /**
+ * Cuántos conjuntos nuevos abre, por su base o por ser una capa.
+ * @param {PurchaseImpact} impact - Lo que midió el motor.
+ * @returns {string}
+ */
+function newOutfitsLine(impact: PurchaseImpact): string {
+  if (impact.unlockedOutfitsEstimate > 0) {
+    return `- De ésos, ${impact.unlockedOutfitsEstimate} son imposibles sin ella.`;
+  }
+  if (impact.newLayerOutfitsEstimate === 0) {
+    return '- Ninguno es imposible sin ella: la base de esos conjuntos ya la tenía.';
+  }
+  const created = `- Es una capa: abre ${impact.newLayerOutfitsEstimate} conjunto(s) nuevos sobre bases que ya tenía`;
+  return impact.matchingLayerOutfitsEstimate > 0
+    ? `${created}, y en ${impact.matchingLayerOutfitsEstimate} queda igual o mejor que su mejor opción de hoy.`
+    : `${created}, pero en todos se vestía mejor con lo que ya tiene.`;
+}
+
+/**
+ * El conjunto del que parte la primera nota de combinación.
+ * @param {IAdvicePromptOutfit | null} outfit - Mejor conjunto medido, si lo hay.
+ * @returns {string[]}
+ */
+function bestOutfitLines(outfit: IAdvicePromptOutfit | null): string[] {
+  if (outfit === null) {
+    return [];
+  }
+  const pieces = ['la prenda que está mirando', ...outfit.shortIds].join(' + ');
+  return [`- ${pieces} · ${outfit.score} de 100 · ${outfit.scenarioLabel}.`];
+}
+
+/**
  * Una prenda del usuario con lo que hace falta para citarla.
  * @param {IAdvicePromptGarment} garment - Prenda propia con su id corto.
  * @returns {string}
  */
 function describeGarment(garment: IAdvicePromptGarment): string {
   const formality = formalityLabel(garment.formality).toLowerCase();
-  const detail = [garment.typeName, garment.slotLabel, garment.colorName, formality].join(', ');
+  const detail = [
+    garment.typeName,
+    garment.slotLabel,
+    garment.colorName,
+    garment.patternLabel,
+    formality,
+  ].join(', ');
   return `- ${garment.shortId} · ${garment.name} (${detail})`;
 }
 

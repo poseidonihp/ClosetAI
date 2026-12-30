@@ -8,6 +8,8 @@ import { measureGarmentImpact, type IGarmentImpact } from '../wardrobe-gaps/cove
 import { runScenario } from '../wardrobe-gaps/coverage/scenario-runner';
 import { buildScenarios } from '../wardrobe-gaps/coverage/scenarios';
 import { findDuplicates } from './duplicates';
+import { selectPairedGarments } from './paired-garments';
+import { maxPairedGarmentsInEnum } from './purchase-advice.constants';
 import type {
   IOpenGapRef,
   IPurchaseEvaluation,
@@ -47,11 +49,15 @@ export function evaluatePurchase(input: IPurchaseEvaluationInput): IPurchaseEval
   }));
 
   const duplicateGarmentIds = findDuplicates(input.candidate, input.closet);
-  const impact = measureGarmentImpact(
+  const measured = measureGarmentImpact(
     { input: coverageInput, runs },
     toMeasurableCandidate(input.candidate),
     { equivalentGarmentIds: duplicateGarmentIds },
   );
+  const impact: IGarmentImpact = {
+    ...measured,
+    pairedGarmentIds: selectPairedGarments(measured, input.closet, maxPairedGarmentsInEnum),
+  };
 
   const matchedGapId = findMatchingGap(input.candidate, input.openGaps);
   const decision = decideVerdict({

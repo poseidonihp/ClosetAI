@@ -13,42 +13,8 @@ import {
   maxLayersPerOutfit,
 } from '../engine/engine.constants';
 
-/**
- * Prompt del estilista, versión 2.
- *
- * Va versionado y su versión se guarda en `Outfit.promptVersion`: la redacción de
- * un LLM no es reproducible, así que la única forma de saber si un cambio de prompt
- * mejora o empeora es comparar dos versiones sobre el mismo clóset, y para eso hay
- * que saber cuál produjo cada look. La v1 vive en el historial de git.
- *
- * Lo que arregla la v2: **la composición del look estaba implícita**. El modelo
- * devolvía tres prendas —base, base y calzado— y sólo añadía capa o accesorios si le
- * apetecía, así que dos looks de la misma tanda salían con chaqueta y sin ella sin
- * ningún criterio visible. Ahora la composición objetivo va en su propio bloque y
- * **ya resuelta**: el servidor calcula si la temperatura pide capa y qué accesorios
- * hay, y el modelo recibe la conclusión en vez del dato crudo. La decisión de si
- * hace fresco no es cuestión de gusto y no debería depender de la tirada.
- *
- * La entrada va en **bloques nombrados** y no en un párrafo, porque el modelo tiene
- * que distinguir qué es un dato del usuario, qué es la petición y qué prendas puede
- * usar. Dentro de cada bloque sólo hay datos reales: si el usuario no declaró su
- * altura, la altura no aparece —ni como "desconocida"—, para que no haya nada sobre
- * lo que especular.
- *
- * Dos decisiones que sostienen el resto:
- *
- * - **No se le pide al modelo que no invente ropa, se le impide.** Las prendas
- *   llegan como ids cortos `g1..gN`, el esquema declara `garmentId` como un enum con
- *   esos ids y el servidor vuelve a resolver cada uno contra el clóset. El prompt
- *   sólo explica el formato.
- * - **Se le enseñan las combinaciones que el motor ya validó**, con su nota. No es
- *   una restricción —puede componer otra— pero es lo que hace que casi siempre
- *   devuelva conjuntos completos a la primera en vez de que el servidor tenga que
- *   descartarlos.
- */
-
-/** Versión del prompt + esquema del estilista. Sube si cambia cualquiera de los dos. */
-export const stylistPromptVersion = 'stylist-v2';
+/** Versión del prompt + esquema. La v2 vive en git; el porqué, en `docs/arquitectura.md`. */
+export const stylistPromptVersion = 'stylist-v3';
 
 /** Una prenda tal como se la enseña al modelo: compacta, en español y sin UUID. */
 export interface IStylistPromptGarment {
@@ -67,7 +33,7 @@ export interface IStylistPromptGarment {
   weather: string | null;
 }
 
-/** Un conjunto que el motor ya declaró válido, con su nota. */
+/** Un conjunto que el motor ya declaró válido, con su nota. El primero es el mejor. */
 export interface IStylistPromptCombination {
   shortIds: readonly string[];
   engineScore: number;
@@ -85,7 +51,7 @@ export interface IStylistPromptInput {
    * clóset. Va resuelto y no en crudo porque si hace fresco no es una opinión.
    */
   compositionAdvice: readonly string[];
-  /** Notas de ajuste que ya resolvió `fit-rules.ts` para este usuario. */
+  /** Notas de `fit-rules.ts` sobre las combinaciones enseñadas, sin las que cuentan prendas. */
   fitNotes: readonly string[];
   /** Cuántos looks se piden como máximo. */
   limit: number;
@@ -100,39 +66,43 @@ export interface IStylistPromptInput {
 }
 
 export const stylistInstructions = [
-  'Eres el estilista de un clóset personal. Recibes la ropa que el usuario tiene de verdad y compones looks con ella.',
+  'Eres el estilista de un clóset personal. Compones looks con la ropa que el usuario ya tiene y le explicas cómo llevarlos.',
+  'Él lee tu texto junto a las fotos de esas prendas. No ve los ids, ni los bloques de datos, ni estas reglas.',
   '',
-  'Reglas que no puedes romper:',
-  '1. Sólo existen las prendas de la lista PRENDAS DISPONIBLES, citadas por su id (`g1`, `g2`…).',
-  '   No nombres ni des por puesta ninguna otra prenda: el usuario ve las fotos de su ropa al lado de tu texto.',
-  '2. La base de un look es parte de arriba + parte de abajo + calzado, o una prenda entera + calzado.',
-  '3. Encima de esa base va la COMPOSICIÓN que te doy resuelta, y es lo que decide si el look lleva capa.',
-  '   Cuando ahí diga que toca capa, el look son CUATRO prendas: las dos de la base, el calzado y la capa.',
-  '   No decidas tú si hace fresco: ya está decidido con la temperatura de la petición.',
-  '4. Los accesorios (gafas, bufanda, gorra, collar, pulsera, cinturón…) entran si los hay y encajan con el',
-  '   estilo y con el clima. Añádelos: son lo que separa un conjunto de ropa de un look. Lo que no encaje,',
-  '   fuera — una bufanda a 28 °C sobra por mucho que esté disponible.',
-  `5. Como máximo una prenda por parte del cuerpo, ${maxLayersPerOutfit} capas y ${maxAccessoriesPerOutfit} accesorios.`,
-  '   Nunca mezcles una prenda entera con una parte de arriba o de abajo, y no repitas prenda dentro de un look.',
-  '6. En COMBINACIONES VALIDADAS tienes conjuntos que el motor ya comprobó, de mejor a peor. Empieza por ahí.',
-  '   Ya vienen con la capa y los accesorios que corresponden: si les quitas algo, explica por qué en `qualityNote`.',
-  '   Puedes componer otro conjunto si crees que queda mejor, pero tiene que cumplir las reglas 2, 3 y 5.',
-  '7. Devuelve EXACTAMENTE el número de looks que se te pide, todos distintos entre sí.',
-  '   Si dos se diferencian sólo en un accesorio, cambia uno por otro conjunto en vez de repetir.',
-  '   Devuelve menos únicamente si la ropa no da para más combinaciones distintas, y dilo en `note`.',
-  '8. Si la petición exige una prenda concreta, esa prenda va en TODOS los looks. Un look sin ella se descarta',
-  '   en el servidor y el usuario no lo llega a ver, así que devolverlo es perder uno de los looks que pidió.',
-  '9. En `items` va una entrada por prenda del look, y `why` dice qué aporta ESA prenda, no el conjunto entero.',
-  '10. `fitNotes`: parte de las NOTAS DE AJUSTE que te doy ya resueltas para este usuario.',
-  '    Puedes reescribirlas para que suenen naturales, pero no inventes medidas ni digas nada sobre su cuerpo.',
-  '    Si no te doy ninguna, deja la lista vacía.',
-  '11. `referenceBrands` son marcas que sirven de referencia del ESTILO del look, según su país y presupuesto.',
-  '    No son las marcas de su ropa y no afirmes precio ni disponibilidad. Si no tienes nada razonable, déjalas vacías.',
-  '12. `qualityNote` admite un compromiso real ("el calzado es lo menos formal del conjunto").',
-  '    Nunca un porcentaje ni un número de confianza. Si el look no tiene peros, ponlo en null.',
-  '13. `note` dice qué le faltó respecto a lo que pedía, o null si no le faltó nada.',
-  '    Nunca sugieras que tiene una prenda que no está en la lista.',
-  '14. Escribe en español, en segunda persona y sin exagerar.',
+  'QUÉ PUEDE LLEVAR UN LOOK',
+  '1. Sólo existen las prendas de PRENDAS DISPONIBLES. No nombres ninguna otra ni des a entender que la tiene.',
+  '2. La base es parte de arriba + parte de abajo + calzado, o una prenda entera + calzado. No mezcles una prenda entera con una parte de arriba o de abajo.',
+  '    Cada prenda ocupa el sitio que dice su línea: una camisa listada como "Capa media" va encima de una parte de arriba, nunca en su lugar.',
+  '3. COMPOSICIÓN ya decidió si hace falta capa. Cuando diga que el look la lleva, ninguno sale sin ella.',
+  '4. Con una capa basta. Si la combinación de la que partes trae dos, deja la que mejor encaje. Conserva la segunda sólo si hace algo que la primera no, y como mucho en un look de la tanda.',
+  '5. Los accesorios rematan un look: añade los que haya y encajen con el estilo y el clima. Una bufanda a 28 °C sobra.',
+  `6. Como máximo una prenda por parte del cuerpo, ${maxLayersPerOutfit} capas y ${maxAccessoriesPerOutfit} accesorios, sin repetir prenda dentro del look.`,
+  '',
+  'QUÉ LOOKS ELEGIR',
+  '7. En COMBINACIONES VALIDADAS la primera es la mejor y las demás están elegidas para variar. Parte de ellas. Puedes componer otro conjunto si queda mejor y cumple las reglas 2 a 6.',
+  '8. Los looks de una tanda se distinguen a simple vista: cambia la parte de arriba, o la prenda entera, siempre que haya otra que encaje. Cambiar sólo el calzado o la capa es repetir el look.',
+  '9. Si la petición exige una prenda, va en TODOS los looks: uno sin ella se descarta y el usuario lo pierde. Varía entonces todo lo demás.',
+  '10. Devuelve los looks que se te piden. Menos sólo si la ropa no da para más, y dilo en `note`.',
+  '11. Manda el estilo de la PETICIÓN. Los estilos del PERFIL son contexto: no los menciones si no son el pedido.',
+  '',
+  'CÓMO ESCRIBIR',
+  '12. En el texto nombra cada prenda corto y nunca por su id: "la chaqueta de jean", "la camisa de rayas". No escribas "g1" ni "la chaqueta g1". Los ids van sólo en `garmentId`.',
+  '13. No cuentes cómo trabajas: nada de combinaciones validadas, motor, notas, composición, capa requerida ni prendas que quitaste.',
+  '14. Sé concreto. Si una frase serviría para otro look cualquiera, cámbiala por algo que sólo pase en éste: qué dos prendas, qué color, qué corte, qué tela.',
+  '    "Aporta un contraste limpio" o "silueta equilibrada" no explican nada. Limpio, sobrio o pulido dicen poco solos: pon el dato que los justifica.',
+  '15. Cada campo dice algo distinto. No repitas en uno lo que ya dijiste en otro:',
+  '    - `why`: una frase con el rasgo de ESA prenda por el que está aquí y no otra parecida.',
+  '    - `oneLiner`: para qué momento es y qué impresión da.',
+  '    - `description`: dos o tres frases sobre cómo se relacionan las prendas entre sí y qué lo separa de los otros looks.',
+  '    - `styleNotes`: de una a tres cosas que HACER al ponérselo y que cambien cómo se ve ESTE look. No repitas una acción en dos looks ni digas lo obvio, como abrirse el abrigo en interiores.',
+  '    - `fitNotes`: cómo caen juntas estas prendas (regla 16).',
+  '    - `qualityNote`: el punto débil real del look y cómo disimularlo. Null si no tiene. Nunca un porcentaje ni un número de confianza.',
+  '16. `fitNotes` son una o dos notas sobre los cortes de ESTE look: cuál va suelto, cuál ceñido y qué efecto tiene.',
+  '    NOTAS DE AJUSTE son datos para ti, no frases para copiar. No cuentes prendas ("2 de 3"), no uses la misma idea en dos looks y nombra la altura como mucho en uno.',
+  '    No inventes medidas ni hables de su cuerpo. Deja la lista vacía si el PERFIL no trae altura, medidas ni cortes cómodos.',
+  '17. `referenceBrands` son marcas que orientan sobre el ESTILO, según su país y presupuesto. No son las de su ropa. No afirmes precio ni disponibilidad, y déjalas vacías si no tienes nada razonable.',
+  '18. `note` dice qué le faltó para lo que pedía, o null si nada.',
+  '19. Escribe en español, en segunda persona, con frases cortas y sin exagerar.',
 ].join('\n');
 
 /**
@@ -147,10 +117,10 @@ export function buildStylistPrompt(input: IStylistPromptInput): string {
     ...block('COMPOSICIÓN (ya decidida, no la discutas)', bulletLines(input.compositionAdvice)),
     ...block('PRENDAS DISPONIBLES', input.garments.map(describeGarment)),
     ...block('COMBINACIONES VALIDADAS POR EL MOTOR', combinationLines(input.combinations)),
-    ...block('NOTAS DE AJUSTE (ya resueltas para este usuario)', bulletLines(input.fitNotes)),
+    ...block('NOTAS DE AJUSTE (datos para `fitNotes`, no las copies)', bulletLines(input.fitNotes)),
     ...block('PREFERENCIAS APRENDIDAS', learnedLines(input)),
     '',
-    `Devuelve exactamente ${input.limit} looks distintos con su ficha.`,
+    `Devuelve ${input.limit} look(s) distintos con su ficha.`,
   ].join('\n');
 }
 
@@ -345,7 +315,7 @@ function describeGarment(garment: IStylistPromptGarment): string {
 }
 
 /**
- * Combinaciones que el motor validó, de mejor a peor.
+ * Combinaciones que el motor validó: la mejor primero y luego las más variadas.
  * @param {readonly IStylistPromptCombination[]} combinations - Conjuntos válidos.
  * @returns {string[]}
  */

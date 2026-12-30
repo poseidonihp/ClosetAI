@@ -5,23 +5,37 @@ import {
   draftKey,
   garmentSetKey,
 } from '../../stylist/engine/outfit-draft';
+import type { IScoredOutfit } from '../../stylist/engine/engine.types';
+import { competitiveScoreTolerance } from './coverage.constants';
 import type { ICoverageInput, IScenarioRun } from './coverage.types';
-import { runScenario } from './scenario-runner';
+import { collectLayerOutfits, type ILayerOutfits } from './layer-outfits';
+import { layerSlots, runScenario } from './scenario-runner';
 
 /**
  * Qué desbloquea una prenda: se mete en el clóset, se vuelve a pasar el motor por
  * todos los escenarios y se cuenta la diferencia.
  */
 
+/** Un conjunto que lleva la prenda medida, con lo que hace falta para enseñarlo. */
+export interface IWornOutfit {
+  scenarioId: string;
+  engineScore: number;
+  companionIds: string[];
+}
+
 /** Lo que el motor mide al añadir una prenda al clóset. */
 export interface IGarmentImpact {
   unlockedOutfitsEstimate: number;
+  newLayerOutfitsEstimate: number;
+  matchingLayerOutfitsEstimate: number;
   outfitsUsingItEstimate: number;
+  competitiveOutfits: IWornOutfit[];
   newlyCoveredScenarioIds: string[];
   scoreGain: number;
   bestOutfitScore: number;
   baselineBestScore: number;
   bestOutfitScenarioId: string | null;
+  bestOutfitGarmentIds: string[];
   pairedGarmentIds: string[];
 }
 
@@ -55,12 +69,16 @@ export function measureGarmentImpact(
   const baselineCores = new Set(context.runs.flatMap(run => [...run.coreKeys]));
   const unlocked = new Set<string>();
   const usedIn = new Set<string>();
+  const competitiveOutfits: IWornOutfit[] = [];
   const pairCounts = new Map<string, number>();
+  const layerOutfits: ILayerOutfits = { created: new Set(), matching: new Set() };
+  const isNewLayer = layerSlots.has(garment.slot) && equivalents.length === 0;
   const newlyCoveredScenarioIds: string[] = [];
   let scoreGain = 0;
   let bestOutfitScore = 0;
   let baselineBestScore = 0;
   let bestOutfitScenarioId: string | null = null;
+  let bestOutfitGarmentIds: string[] = [];
 
   for (const run of context.runs) {
     const outcome = runScenario(context.input, run.spec, garment);
@@ -68,15 +86,28 @@ export function measureGarmentImpact(
       allGarments(candidate.draft).some(piece => piece.id === garment.id),
     );
     let scenarioBest = 0;
+    if (isNewLayer) {
+      collectLayerOutfits(layerOutfits, wearing, run.scored);
+    }
 
     for (const candidate of wearing) {
       const coreIds = coreGarments(candidate.draft).map(piece => piece.id);
       const key = garmentSetKey(coreIds);
-      if (!baselineCores.has(key) && !isSubstitution(coreIds, garment.id, equivalents, baselineCores)) {
+      if (
+        !baselineCores.has(key) &&
+        !isSubstitution(coreIds, garment.id, equivalents, baselineCores)
+      ) {
         unlocked.add(key);
       }
       scenarioBest = Math.max(scenarioBest, candidate.engineScore);
       usedIn.add(draftKey(candidate.draft));
+      if (candidate.engineScore >= run.scenario.bestEngineScore - competitiveScoreTolerance) {
+        competitiveOutfits.push({
+          scenarioId: run.spec.id,
+          engineScore: candidate.engineScore,
+          companionIds: companionIds(candidate, garment.id),
+        });
+      }
       countPairs(pairCounts, allGarments(candidate.draft), garment.id);
     }
 
@@ -84,6 +115,7 @@ export function measureGarmentImpact(
       bestOutfitScore = scenarioBest;
       baselineBestScore = run.scenario.bestEngineScore;
       bestOutfitScenarioId = run.spec.id;
+      bestOutfitGarmentIds = companionIds(wearing[0], garment.id);
     }
     scoreGain = Math.max(scoreGain, scenarioBest - run.scenario.bestEngineScore);
     if (run.scenario.outfitCount === 0 && wearing.length > 0) {
@@ -93,14 +125,33 @@ export function measureGarmentImpact(
 
   return {
     scoreGain,
+    competitiveOutfits,
     newlyCoveredScenarioIds,
     bestOutfitScore,
     baselineBestScore,
     bestOutfitScenarioId,
+    bestOutfitGarmentIds,
     unlockedOutfitsEstimate: unlocked.size,
+    newLayerOutfitsEstimate: layerOutfits.created.size,
+    matchingLayerOutfitsEstimate: layerOutfits.matching.size,
     outfitsUsingItEstimate: usedIn.size,
     pairedGarmentIds: sortByCount(pairCounts),
   };
+}
+
+/**
+ * Prendas que acompañan a la medida dentro de un conjunto.
+ * @param {IScoredOutfit | undefined} outfit - Conjunto puntuado, si hay alguno.
+ * @param {string} garmentId - Prenda que se está midiendo.
+ * @returns {string[]}
+ */
+function companionIds(outfit: IScoredOutfit | undefined, garmentId: string): string[] {
+  if (!outfit) {
+    return [];
+  }
+  return allGarments(outfit.draft)
+    .map(piece => piece.id)
+    .filter(id => id !== garmentId);
 }
 
 /**
@@ -122,9 +173,7 @@ function isSubstitution(
     return false;
   }
   return equivalents.some(equivalentId =>
-    baselineCores.has(
-      garmentSetKey(coreIds.map(id => (id === garmentId ? equivalentId : id))),
-    ),
+    baselineCores.has(garmentSetKey(coreIds.map(id => (id === garmentId ? equivalentId : id)))),
   );
 }
 

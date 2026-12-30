@@ -88,20 +88,20 @@ export function buildAdviceContract(
       type: 'string',
       maxLength: maxHeadlineLength,
       description:
-        'Qué hace ahora con esta prenda, en una frase corta y en segunda persona. No repitas el veredicto: ya lo tiene en pantalla.',
+        'Qué hace con esta prenda, en una frase corta y en segunda persona. Ni el veredicto ni ids: ya lo tiene en pantalla.',
     },
     reason: {
       type: 'string',
       maxLength: maxReasonLength,
       description:
-        'El detalle de esa recomendación, citando los números que te doy. No vuelvas a enunciar el veredicto ni inventes cifras.',
+        'Por qué: color, estampado, corte, formalidad o clima frente a su ropa. Prendas por su nombre, sin ids ni números recitados.',
     },
     stylingNotes: {
       type: 'array',
       maxItems: maxStylingNotes,
       items: { type: 'string', maxLength: maxStylingNoteLength },
       description:
-        'Hasta tres notas de cómo combinarla con prendas concretas del usuario. Vacío si el veredicto es negativo.',
+        'Hasta tres conjuntos completos con prendas del usuario, por su nombre y nunca por su id. Vacío si el veredicto es "No te la recomiendo".',
     },
     pairedGarmentIds: pairedGarmentsProperty(garmentShortIds),
     alternativeGapId: alternativeGapProperty(gapShortIds),
@@ -109,7 +109,7 @@ export function buildAdviceContract(
       type: ['string', 'null'],
       maxLength: maxAlternativeNoteLength,
       description:
-        'Por qué esa brecha le conviene más que la prenda que está mirando, con los números que te doy. Null si no propones ninguna.',
+        'Por qué esa brecha le conviene más que la prenda que está mirando, sin ids. Null si no propones ninguna.',
     },
   };
 

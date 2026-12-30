@@ -1,6 +1,7 @@
 import type {
   CoverageScenario,
   Garment,
+  GarmentSlot,
   GarmentType,
   GapHypothesis,
   StyleArchetype,
@@ -15,10 +16,9 @@ import type { IScoredOutfit } from '../../stylist/engine/engine.types';
  * golden se escribe con objetos literales.
  */
 
-/** Una brecha que el usuario descartó: no se le vuelve a proponer. */
+/** Un tipo de prenda descartado: no se vuelve a proponer en ningún color. */
 export interface IDismissedGap {
   garmentTypeId: string;
-  colorHex: string;
 }
 
 export interface ICoverageInput {
@@ -44,6 +44,22 @@ export interface IScenarioRun {
   eligible: readonly Garment[];
   scored: readonly IScoredOutfit[];
   coreKeys: ReadonlySet<string>;
+}
+
+/** De dónde sale una carencia. Sólo `VARIETY` es una mejora; el resto es necesidad. */
+export type NeedKind = 'MISSING_SLOT' | 'LAYER' | 'FORMALITY' | 'VARIETY';
+
+/** Una carencia de la matriz, antes de traducirla a prendas concretas. */
+export interface INeed {
+  kind: NeedKind;
+  slot: GarmentSlot;
+  targetFormality: number;
+  minFormality: number;
+  maxFormality: number;
+  scenarioIds: string[];
+  temperatureC: number;
+  /** En `FORMALITY`, true si los conjuntos se pasan de formales en vez de quedarse cortos. */
+  isTooFormal: boolean;
 }
 
 export interface ICoverageResult {
