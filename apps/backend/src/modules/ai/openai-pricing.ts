@@ -85,6 +85,12 @@ export interface IImageModelPricing {
  * en silencio.
  */
 const imagePricingByModel: Record<string, IImageModelPricing> = {
+  /** Tarifa consultada el 30 de diciembre de 2026: la misma que `gpt-image-2`. */
+  'gpt-image-2.5-flare': {
+    inputTextUsdPerMTok: 5,
+    inputImageUsdPerMTok: 8,
+    outputImageUsdPerMTok: 30,
+  },
   'gpt-image-2': {
     inputTextUsdPerMTok: 5,
     inputImageUsdPerMTok: 8,

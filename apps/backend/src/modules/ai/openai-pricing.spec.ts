@@ -15,6 +15,7 @@ import {
 
 const knownModel = 'gpt-5.6-luna';
 const knownImageModel = 'gpt-image-2';
+const productionImageModel = 'gpt-image-2.5-flare';
 const unknownModel = 'modelo-que-no-existe';
 
 describe('costUsdFromUsage', () => {
@@ -105,6 +106,14 @@ describe('imageCostUsdFromUsage', () => {
       10,
     );
     expect(parts.every(part => part > 0)).toBe(true);
+  });
+
+  it('el modelo de imagen de la plantilla de producción tiene su propia tarifa', () => {
+    expect(imagePricingFor(productionImageModel)).toEqual({
+      inputTextUsdPerMTok: 5,
+      inputImageUsdPerMTok: 8,
+      outputImageUsdPerMTok: 30,
+    });
   });
 
   it('un modelo de imagen desconocido se cobra a la tarifa más cara que conocemos', () => {

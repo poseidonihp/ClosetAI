@@ -70,6 +70,12 @@ conoce el motivo: léelo antes de "arreglar" alguna.
 - Prendas opcionales ([candidates.ts](../apps/backend/src/modules/stylist/engine/candidates.ts)):
   la **capa entra cuando la temperatura la pide** (`needsLayerAt`), suba o no la nota; los
   **accesorios entran si no empeoran** más allá de `optionalPieceTolerance`.
+- **Una sola capa por look** (`hasRedundantLayer` en
+  [outfit-scoring.ts](../apps/backend/src/modules/stylist/engine/outfit-scoring.ts)). La segunda
+  sólo cabe con frío (`outerwearTemperatureC`) y nunca es una sobrecamisa con chaqueta, salvo que el
+  usuario pida esa prenda. Que suba la nota no basta: sumar prendas en rango diluye en `WEATHER` a
+  la que está fuera, y así salían camisa + sobrecamisa + chaqueta a 13 °C. La misma regla decide los
+  candidatos, el bloque `COMPOSICIÓN` y la validación del look.
 - Cero candidatos devuelve un diagnóstico ([diagnostics.ts](../apps/backend/src/modules/stylist/engine/diagnostics.ts)),
   nunca una prenda inventada. No persiste nada: recalcular es gratis.
 - `buildDraft` ([outfit-draft.ts](../apps/backend/src/modules/stylist/engine/outfit-draft.ts))
@@ -103,7 +109,7 @@ conoce el motivo: léelo antes de "arreglar" alguna.
 - Sin candidatos no se llama al modelo. Todo lo generado se guarda con `generationSnapshot`.
 - **Cada pulsación es una llamada nueva** (la clave de idempotencia lleva el número de
   generaciones previas); sólo un reintento tras fallo reutiliza la reserva.
-- Prompt versionado en bloques nombrados ([stylist.prompt.v3.ts](../apps/backend/src/modules/stylist/llm/stylist.prompt.v3.ts));
+- Prompt versionado en bloques nombrados ([stylist.prompt.v4.ts](../apps/backend/src/modules/stylist/llm/stylist.prompt.v4.ts));
   lo no declarado por el usuario no aparece. El bloque `COMPOSICIÓN` decide capa con
   `needsLayerAt` y nombra los accesorios; el enum incluye capas y accesorios elegibles que ningún
   candidato usó, porque la ocasión puede pedirlos.

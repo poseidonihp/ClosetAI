@@ -473,10 +473,11 @@ Los tres aceptan imagen y Structured Outputs. La visión usa `gpt-5.6-luna` con 
 - Estilista: solo texto (las prendas de los mejores candidatos, no el clóset entero), con Structured Outputs. La Capa 1 reduce tokens, pero el costo real se calcula desde el usage devuelto por la API. El enum de prendas está topado en 40 (`maxGarmentsInEnum`), así que un armario de 300 prendas cuesta lo mismo que uno de 40.
 - Render de imagen: modelo de imagen configurable y detrás de confirmación explícita. El costo depende de modelo, tamaño, calidad y tokens de imágenes de entrada; no se fija un rango universal en este documento. Al implementar la Fase 6 se fijaron `OPENAI_IMAGE_MODEL=gpt-image-2`, tamaño vertical (`1024x1536`) y calidad media, con `input_fidelity: high` porque lo que se renderiza son prendas concretas y no una idea.
 
-  **Confirmado el 20 de agosto de 2026** contra la tabla de precios de OpenAI. La tarifa de un modelo de imagen son **tres precios** por MTok y vive en `apps/backend/src/modules/ai/openai-pricing.ts`, atada al id del modelo:
+  **Confirmado el 20 de agosto de 2026** contra la tabla de precios de OpenAI (`gpt-image-2.5-flare`, el 30 de diciembre). La tarifa de un modelo de imagen son **tres precios** por MTok y vive en `apps/backend/src/modules/ai/openai-pricing.ts`, atada al id del modelo:
 
   | Modelo                 | Texto de entrada | Imagen de entrada | Imagen de salida |
   | ---------------------- | ---------------- | ----------------- | ---------------- |
+  | `gpt-image-2.5-flare`  | 5 USD            | 8 USD             | 30 USD           |
   | `gpt-image-2`          | 5 USD            | 8 USD             | 30 USD           |
   | `gpt-image-1.5`        | 5 USD            | 8 USD             | 32 USD           |
   | `chatgpt-image-latest` | 5 USD            | 8 USD             | 32 USD           |

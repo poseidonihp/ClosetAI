@@ -168,9 +168,13 @@ las globales.
 - **Fastify fijado a `4.28.1` exacta** (backend + `overrides` en
   [pnpm-workspace.yaml](pnpm-workspace.yaml)). Con dos copias, los tipos de `@fastify/cookie` no
   aplican y `app.register(...)` no compila: comprueba `pnpm why fastify`.
-- **Editar `shared-types` con `pnpm dev` corriendo**: Vite sirve el bundle preoptimizado viejo.
-  Recompila el paquete y borra `apps/frontend/.angular/cache`. Un `export const` nuevo puede
-  llegar como `undefined` y verse como un `NaN` en pantalla, sin excepción.
+- **El backend de desarrollo arranca con `--use-system-ca`**: un antivirus que inspecciona HTTPS
+  (Kaspersky) firma a ratos `api.openai.com` con su propio certificado. Sin esa opción, la IA falla
+  con `SELF_SIGNED_CERT_IN_CHAIN`. Nunca se arregla desactivando la verificación TLS.
+- **`shared-types` y `zod` van fuera del prebundle** (`prebundle.exclude` en
+  [angular.json](apps/frontend/angular.json)): Vite no invalida su caché cuando cambia el contenido
+  de un paquete del workspace, y servía el viejo incluso tras reiniciar. Se excluyen juntos: sin
+  `zod`, su `require` se queda sin resolver en el navegador.
 - **No registres un `setNotFoundHandler` propio**: Nest ya registra uno y el segundo tumba el
   arranque. Lo que haya que decidir sobre un 404 va en el filtro global de excepciones.
 - `@fastify/static` va con `decorateReply: false`: Swagger UI monta su copia y decorar dos veces

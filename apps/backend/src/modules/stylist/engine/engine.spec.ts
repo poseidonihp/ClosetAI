@@ -11,10 +11,13 @@ import {
   basicCloset,
   dressCloset,
   fixedNow,
+  makeDenimJacket,
   makeGarment,
   makeInput,
+  makeOvershirt,
   makeProfile,
   makeRequest,
+  makeSweater,
 } from './engine.fixtures';
 
 /**
@@ -253,6 +256,26 @@ describe('generateLooks — base FULL_BODY', () => {
 
 describe('generateLooks — composición del look', () => {
   /**
+   * Cuántas capas lleva un look.
+   * @param {Look} look - Look generado.
+   * @returns {number}
+   */
+  function layerCountOf(look: Look): number {
+    return look.items.filter(item => item.role === 'LAYER').length;
+  }
+
+  /**
+   * El mismo clóset con camisetas que aguantan el frío, para que haya look.
+   * @param {readonly Garment[]} closet - Clóset del caso.
+   * @returns {Garment[]}
+   */
+  function closetForCold(closet: readonly Garment[]): Garment[] {
+    return closet.map(garment =>
+      garment.slot === 'TOP' ? { ...garment, weatherMinC: 12 } : garment,
+    );
+  }
+
+  /**
    * Chaqueta con color propio: junto al jean azul empeora la armonía de color, así
    * que una regla de "sólo entra si sube la nota" la deja fuera aunque haga fresco.
    * @returns {Garment}
@@ -295,6 +318,53 @@ describe('generateLooks — composición del look', () => {
 
     expect(result.looks.length).toBeGreaterThan(0);
     expect(slotsOf(result.looks[0] as Look)).not.toContain('OUTERWEAR');
+  });
+
+  it('con fresco basta una capa, aunque la segunda suba la nota', () => {
+    // Las camisetas empiezan a 16 °C: a 13 °C, sumar prendas en rango diluía ese fallo.
+    const closet = [...basicCloset(), makeSweater(), makeDenimJacket()];
+
+    const result = generateLooks(makeInput(closet, { request: makeRequest({ temperatureC: 13 }) }));
+
+    expect(result.looks.map(layerCountOf)).toEqual(result.looks.map(() => 1));
+  });
+
+  it('una sobrecamisa y una chaqueta no van juntas ni con frío', () => {
+    const closet = [...basicCloset(), makeOvershirt(), makeDenimJacket()];
+
+    const result = generateLooks(
+      makeInput(closetForCold(closet), { request: makeRequest({ temperatureC: 10 }) }),
+    );
+
+    expect(result.looks.length).toBeGreaterThan(0);
+    expect(result.looks.map(layerCountOf)).toEqual(result.looks.map(() => 1));
+  });
+
+  it('con frío un suéter sí va debajo de la chaqueta', () => {
+    const closet = [...basicCloset(), makeSweater(), makeDenimJacket()];
+
+    const result = generateLooks(
+      makeInput(closetForCold(closet), { request: makeRequest({ temperatureC: 10 }) }),
+    );
+
+    expect(slotsOf(result.looks[0] as Look)).toEqual(
+      expect.arrayContaining(['MID_LAYER', 'OUTERWEAR']),
+    );
+  });
+
+  it('con frío, la sobrecamisa que pide el usuario se abriga con una chaqueta', () => {
+    const overshirt = makeOvershirt();
+    const closet = closetForCold([...basicCloset(), overshirt, makeDenimJacket()]);
+
+    const result = generateLooks(
+      makeInput(closet, {
+        request: makeRequest({ temperatureC: 10, mustIncludeGarmentId: overshirt.id }),
+      }),
+    );
+
+    expect(slotsOf(result.looks[0] as Look)).toEqual(
+      expect.arrayContaining(['MID_LAYER', 'OUTERWEAR']),
+    );
   });
 
   it('un accesorio que no estorba entra en el look', () => {

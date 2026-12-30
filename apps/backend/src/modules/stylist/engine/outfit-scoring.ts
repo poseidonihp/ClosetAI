@@ -20,13 +20,14 @@ import {
   recentWearPenalty,
   recentlyWornDays,
   scoreWeights,
+  shirtTypePrefix,
   wearCountPenalty,
   wearCountReference,
 } from './engine.constants';
 import { harmonyScore } from './color-harmony';
 import { evaluateFitRules } from './fit-rules';
 import { scorePreference } from './learning';
-import type { IEngineInput, IScoredOutfit } from './engine.types';
+import type { IEngineInput, IEngineRequest, IScoredOutfit } from './engine.types';
 import { allGarments, coreGarments, type IOutfitDraft } from './outfit-draft';
 import { average, clampScore, formatDecimal } from './score-utils';
 
@@ -164,6 +165,30 @@ function scoreWeather(draft: IOutfitDraft, temperatureC: number | null): ISignal
  */
 export function needsLayerAt(temperatureC: number | null): boolean {
   return temperatureC !== null && temperatureC <= layeringTemperatureC;
+}
+
+/**
+ * Indica si la capa media cabe debajo de un abrigo en esta petición.
+ * @remarks Una sobrecamisa ya hace de chaqueta; sólo se abriga si la pidió el usuario.
+ * @param {Garment} garment - Capa a evaluar.
+ * @param {IEngineRequest} request - Petición con su temperatura y su prenda exigida.
+ * @returns {boolean}
+ */
+export function fitsUnderOuterwear(garment: Garment, request: IEngineRequest): boolean {
+  const isCold = request.temperatureC !== null && request.temperatureC <= outerwearTemperatureC;
+  const isOvershirt = garment.garmentTypeName.startsWith(shirtTypePrefix);
+  const wasRequested = garment.id === request.mustIncludeGarmentId;
+  return isCold && garment.slot === 'MID_LAYER' && (!isOvershirt || wasRequested);
+}
+
+/**
+ * Indica si el conjunto lleva una capa de más.
+ * @param {readonly Garment[]} layers - Capas del conjunto.
+ * @param {IEngineRequest} request - Petición con su temperatura y su prenda exigida.
+ * @returns {boolean}
+ */
+export function hasRedundantLayer(layers: readonly Garment[], request: IEngineRequest): boolean {
+  return layers.length > 1 && !layers.some(layer => fitsUnderOuterwear(layer, request));
 }
 
 /**

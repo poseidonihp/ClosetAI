@@ -2,7 +2,7 @@ import type { Garment, LookScoreLine, ReferenceBrands } from '@closetai/shared-t
 import { replaceShortIds } from '../../../common/short-ids';
 import type { IEngineInput } from '../engine/engine.types';
 import { buildDraft, draftKey, garmentIds, type IOutfitDraft } from '../engine/outfit-draft';
-import { scoreOutfit } from '../engine/outfit-scoring';
+import { hasRedundantLayer, scoreOutfit } from '../engine/outfit-scoring';
 import type { StylistDraft, StylistLookDraft } from './stylist.contract';
 
 /**
@@ -47,6 +47,7 @@ const unknownGarmentReason = 'citaba una prenda que no estaba entre las disponib
 const duplicateGarmentReason = 'repetía la misma prenda dos veces';
 const duplicateOutfitReason = 'era el mismo conjunto que otro look de esta tanda';
 const missingMustIncludeReason = 'no incluía la prenda que pediste usar';
+const redundantLayerReason = 'llevaba dos capas y con una bastaba';
 
 /**
  * Valida los looks del modelo y los convierte en conjuntos listos para guardar.
@@ -138,6 +139,9 @@ function assembleOne(
   const validation = buildDraft(resolved.garments);
   if (!validation.draft) {
     return { outfit: null, reason: (validation.error ?? '').replace(/\.$/, '') };
+  }
+  if (hasRedundantLayer(validation.draft.layers, context.input.request)) {
+    return { outfit: null, reason: redundantLayerReason };
   }
 
   const candidateId = draftKey(validation.draft);

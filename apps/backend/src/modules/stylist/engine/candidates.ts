@@ -15,7 +15,7 @@ import {
   recentWearPenalty,
 } from './engine.constants';
 import type { IEngineInput, IScoredOutfit } from './engine.types';
-import { isComfortableAt, needsLayerAt, scoreOutfit } from './outfit-scoring';
+import { hasRedundantLayer, isComfortableAt, needsLayerAt, scoreOutfit } from './outfit-scoring';
 import { draftKey, includesGarment, type IOutfitDraft } from './outfit-draft';
 import { clampScore } from './score-utils';
 
@@ -262,17 +262,18 @@ function addOptional(draft: IOutfitDraft, garment: Garment): IOutfitDraft {
 }
 
 /**
- * Indica si una capa cabe todavía en el conjunto: queda hueco, su slot está libre
- * y la prenda no está ya puesta.
+ * Indica si una capa cabe: hay hueco, slot libre y no sobra ni se repite.
  * @param {IOutfitDraft} draft - Conjunto candidato.
  * @param {Garment} candidate - Capa que se quiere añadir.
+ * @param {IEngineInput} input - Clóset, perfil y petición normalizada.
  * @returns {boolean}
  */
-function layerFits(draft: IOutfitDraft, candidate: Garment): boolean {
+function layerFits(draft: IOutfitDraft, candidate: Garment, input: IEngineInput): boolean {
   return (
     draft.layers.length < maxLayersPerOutfit &&
     !draft.layers.some(layer => layer.slot === candidate.slot) &&
-    !includesGarment(draft, candidate.id)
+    !includesGarment(draft, candidate.id) &&
+    !hasRedundantLayer([...draft.layers, candidate], input.request)
   );
 }
 
@@ -292,7 +293,7 @@ function bestLayer(
   let chosenScore = -1;
 
   for (const candidate of pool) {
-    if (layerFits(draft, candidate)) {
+    if (layerFits(draft, candidate, input)) {
       const score = scoreOutfit(addOptional(draft, candidate), input).rawScore;
       if (score > chosenScore) {
         chosen = candidate;
@@ -310,8 +311,8 @@ function bestLayer(
  * mejor puntúe de las disponibles aunque no suba la nota total. Antes entraba sólo
  * si mejoraba, y eso dejaba sin chaqueta conjuntos a 15 °C en cuanto el color que
  * añadía costaba más que el premio por capas — un resultado correcto según la
- * aritmética y absurdo para quien se está vistiendo. La segunda capa sigue
- * exigiendo mejora: abrigar es una necesidad, acumular capas es una opción.
+ * aritmética y absurdo para quien se está vistiendo. La segunda capa exige mejora
+ * y además pasar `hasRedundantLayer`: sumar prendas en rango ya subía la nota.
  * @param {IOutfitDraft} draft - Conjunto candidato.
  * @param {readonly Garment[]} pool - Capas disponibles.
  * @param {IEngineInput} input - Clóset, perfil y petición normalizada.
@@ -332,7 +333,7 @@ function addLayers(
 
   let best = scoreOutfit(current, input).rawScore;
   for (const candidate of pool) {
-    if (layerFits(current, candidate)) {
+    if (layerFits(current, candidate, input)) {
       const next = addOptional(current, candidate);
       const score = scoreOutfit(next, input).rawScore;
       if (score > best) {

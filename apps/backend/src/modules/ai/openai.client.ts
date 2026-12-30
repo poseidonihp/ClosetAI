@@ -127,6 +127,9 @@ const imageOutputMimeType = 'image/webp';
 /** Código con el que el proveedor marca un rechazo por política de contenido. */
 const moderationErrorCode = 'moderation_blocked';
 
+/** Causas encadenadas que se escriben en el log, como tope ante un ciclo. */
+const maxLoggedCauses = 3;
+
 /** Códigos HTTP a partir de los cuales el fallo es del servidor y conviene reintentar. */
 const firstServerErrorStatus = 500;
 
@@ -469,7 +472,26 @@ export class OpenAiClient {
       `param ${error.param ?? 'ninguno'}`,
       `requestId ${error.requestID ?? 'ninguno'}`,
       error.message,
+      ...OpenAiClient._causes(error),
     ];
     return parts.join(' · ');
+  }
+
+  /**
+   * Causas encadenadas del error, de la más general a la raíz.
+   * @remarks El SDK resume todo fallo de red en «Connection error».
+   * @private
+   * @param {Error} error - Error lanzado por el cliente.
+   * @returns {string[]}
+   */
+  private static _causes(error: Error): string[] {
+    const causes: string[] = [];
+    let current = error.cause;
+    while (current instanceof Error && causes.length < maxLoggedCauses) {
+      const code = 'code' in current ? `${String(current.code)} ` : '';
+      causes.push(`causa ${code}${current.message}`);
+      current = current.cause;
+    }
+    return causes;
   }
 }

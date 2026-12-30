@@ -18,8 +18,9 @@ import type {
  *   sólo entraba si **subía** la nota, y eso dejaba conjuntos sin chaqueta a 15 °C
  *   —el premio por capas no compensaba el color que añadía— y sin ningún accesorio
  *   nunca, porque un accesorio neutro deja la nota igual y "igual" no es "mejor".
+ * - `engine-v4`: una sola capa salvo con frío, y nunca sobrecamisa con chaqueta.
  */
-export const engineVersion = 'engine-v3';
+export const engineVersion = 'engine-v4';
 
 export interface IFormalityWindow {
   min: number;
@@ -201,6 +202,8 @@ export const beamWidth = 24;
 /** Candidatos puntuados que se conservan; de ellos sale lo que se manda al LLM. */
 export const maxScoredCandidates = 40;
 export const maxLayersPerOutfit = 2;
+/** Así empiezan en el catálogo las camisas; como capa media son sobrecamisas. */
+export const shirtTypePrefix = 'Camisa ';
 export const maxAccessoriesPerOutfit = 2;
 /**
  * Cuánto puede bajar la nota una prenda opcional y entrar igualmente.

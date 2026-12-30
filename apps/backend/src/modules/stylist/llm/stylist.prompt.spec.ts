@@ -5,7 +5,7 @@ import {
   stylistInstructions,
   type IStylistPromptGarment,
   type IStylistPromptInput,
-} from './stylist.prompt.v3';
+} from './stylist.prompt.v4';
 
 /**
  * El prompt del estilista: lo que no puede perderse al reescribirlo.
@@ -74,6 +74,7 @@ describe('stylistInstructions', () => {
   it('la capa la decide la composición y la segunda es la excepción', () => {
     expect(stylistInstructions).toContain('ninguno sale sin ella');
     expect(stylistInstructions).toContain('Con una capa basta');
+    expect(stylistInstructions).toContain('Lleva dos sólo si COMPOSICIÓN dice que caben');
   });
 
   it('pide que los looks de una tanda cambien de parte de arriba', () => {

@@ -199,6 +199,46 @@ export function basicCloset(): Garment[] {
 }
 
 /**
+ * Sobrecamisa: una camisa catalogada como capa media.
+ * @returns {Garment}
+ */
+export function makeOvershirt(): Garment {
+  return makeGarment('dddd1111-dddd-4ddd-8ddd-dddddddddddd', 'Sobrecamisa gris', 'MID_LAYER', {
+    garmentTypeName: 'Camisa casual',
+    primaryColorHex: '#cfcfcc',
+    primaryColorName: 'Gris claro',
+    weatherMinC: 8,
+    weatherMaxC: 24,
+  });
+}
+
+/**
+ * Chaqueta de jean negra, combinable con todo el clóset básico.
+ * @returns {Garment}
+ */
+export function makeDenimJacket(): Garment {
+  return makeGarment('dddd2222-dddd-4ddd-8ddd-dddddddddddd', 'Chaqueta de jean', 'OUTERWEAR', {
+    garmentTypeName: 'Chaqueta de jean',
+    weatherMinC: 5,
+    weatherMaxC: 22,
+  });
+}
+
+/**
+ * Suéter liso, que sí se lleva debajo de un abrigo.
+ * @returns {Garment}
+ */
+export function makeSweater(): Garment {
+  return makeGarment('dddd3333-dddd-4ddd-8ddd-dddddddddddd', 'Suéter gris', 'MID_LAYER', {
+    garmentTypeName: 'Suéter',
+    primaryColorHex: '#cfcfcc',
+    primaryColorName: 'Gris claro',
+    weatherMinC: 5,
+    weatherMaxC: 20,
+  });
+}
+
+/**
  * Clóset cuya única base es un vestido: sin la rama `FULL_BODY` no generaría nada.
  * @returns {Garment[]}
  */

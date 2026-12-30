@@ -4,10 +4,13 @@ import { generateLooks } from '../engine/engine';
 import { maxGarmentsInEnum } from './stylist.contract';
 import {
   basicCloset,
+  makeDenimJacket,
   makeGarment,
   makeInput,
+  makeOvershirt,
   makeProfile,
   makeRequest,
+  makeSweater,
 } from '../engine/engine.fixtures';
 import type { IEngineInput } from '../engine/engine.types';
 import { buildStylistInput } from './stylist-input';
@@ -161,6 +164,27 @@ describe('buildStylistInput — la composición va decidida', () => {
     expect(
       [...result.garmentsByShortId.values()].some(garment => garment.slot === 'OUTERWEAR'),
     ).toBe(true);
+  });
+
+  it.each([
+    { name: 'con fresco', temperatureC: 13 },
+    { name: 'con frío', temperatureC: 10 },
+  ])('$name dice que la sobrecamisa y la chaqueta no van juntas', ({ temperatureC }) => {
+    const closet = [...basicCloset(), makeOvershirt(), makeDenimJacket()];
+    const result = build(makeInput(closet, { request: makeRequest({ temperatureC }) }));
+
+    expect(result.promptInput.compositionAdvice).toContain(
+      'Una sola capa por look: la segunda sobra.',
+    );
+  });
+
+  it('con frío nombra lo que sí va debajo de un abrigo', () => {
+    const closet = [...basicCloset(), makeSweater(), makeOvershirt(), makeDenimJacket()];
+    const result = build(makeInput(closet, { request: makeRequest({ temperatureC: 10 }) }));
+
+    expect(result.promptInput.compositionAdvice).toContain(
+      'Con este frío caben dos capas: Suéter gris debajo de Chaqueta de jean.',
+    );
   });
 
   it('sin capas en el clóset se le dice que no invente ninguna', () => {

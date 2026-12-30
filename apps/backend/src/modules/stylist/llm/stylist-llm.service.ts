@@ -15,7 +15,7 @@ import {
   stylistInstructions,
   stylistPromptVersion,
   type IStylistPromptInput,
-} from './stylist.prompt.v3';
+} from './stylist.prompt.v4';
 
 /**
  * Capa 2 del motor de recomendación: el estilista.

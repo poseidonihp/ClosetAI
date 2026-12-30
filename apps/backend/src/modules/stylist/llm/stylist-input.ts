@@ -7,17 +7,22 @@ import {
   type StyleProfile,
 } from '@closetai/shared-types';
 import { engineVersion, maxAccessoriesPerOutfit } from '../engine/engine.constants';
-import type { IEngineInput, IEngineResult, IScoredOutfit } from '../engine/engine.types';
+import type {
+  IEngineInput,
+  IEngineRequest,
+  IEngineResult,
+  IScoredOutfit,
+} from '../engine/engine.types';
 import { fitRules } from '../engine/fit-rules';
 import { allGarments } from '../engine/outfit-draft';
-import { needsLayerAt } from '../engine/outfit-scoring';
+import { fitsUnderOuterwear, needsLayerAt } from '../engine/outfit-scoring';
 import { maxGarmentsInEnum, toGarmentShortId } from './stylist.contract';
 import {
   stylistPromptVersion,
   type IStylistPromptCombination,
   type IStylistPromptGarment,
   type IStylistPromptInput,
-} from './stylist.prompt.v3';
+} from './stylist.prompt.v4';
 
 /**
  * Traduce lo que produjo el motor en lo que ve el modelo.
@@ -213,12 +218,15 @@ function toCombination(
  * @returns {string[]}
  */
 function buildCompositionAdvice(input: IEngineInput, available: readonly Garment[]): string[] {
-  const temperature = input.request.temperatureC;
   const layers = available.filter(
     garment => garment.slot === 'MID_LAYER' || garment.slot === 'OUTERWEAR',
   );
   const accessories = available.filter(garment => garment.slot === 'ACCESSORY');
-  return [...describeLayerAdvice(temperature, layers), ...describeAccessoryAdvice(accessories)];
+  return [
+    ...describeLayerAdvice(input.request.temperatureC, layers),
+    ...describeLayerCount(input.request, layers),
+    ...describeAccessoryAdvice(accessories),
+  ];
 }
 
 /**
@@ -248,6 +256,24 @@ function describeLayerAdvice(temperatureC: number | null, layers: readonly Garme
   return [
     `Sin temperatura indicada. Tienes capas disponibles (${names}): añade una si la ocasión la pide.`,
   ];
+}
+
+/**
+ * Cuántas capas caben, con el mismo criterio que valida el look al ensamblarlo.
+ * @param {IEngineRequest} request - Petición con su temperatura y su prenda exigida.
+ * @param {readonly Garment[]} layers - Capas disponibles en el enum.
+ * @returns {string[]}
+ */
+function describeLayerCount(request: IEngineRequest, layers: readonly Garment[]): string[] {
+  if (layers.length === 0) {
+    return [];
+  }
+  const inner = layers.filter(garment => fitsUnderOuterwear(garment, request));
+  const outer = layers.filter(garment => garment.slot === 'OUTERWEAR');
+  if (inner.length === 0 || outer.length === 0) {
+    return ['Una sola capa por look: la segunda sobra.'];
+  }
+  return [`Con este frío caben dos capas: ${listNames(inner)} debajo de ${listNames(outer)}.`];
 }
 
 /**

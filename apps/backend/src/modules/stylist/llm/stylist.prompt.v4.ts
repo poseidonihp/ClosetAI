@@ -7,14 +7,10 @@ import {
   type GenerateOutfitsRequest,
   type StyleProfile,
 } from '@closetai/shared-types';
-import {
-  formalityWindowByStyleTag,
-  maxAccessoriesPerOutfit,
-  maxLayersPerOutfit,
-} from '../engine/engine.constants';
+import { formalityWindowByStyleTag, maxAccessoriesPerOutfit } from '../engine/engine.constants';
 
-/** Versión del prompt + esquema. La v2 vive en git; el porqué, en `docs/arquitectura.md`. */
-export const stylistPromptVersion = 'stylist-v3';
+/** Versión del prompt + esquema. Las anteriores viven en git; el porqué, en `docs/arquitectura.md`. */
+export const stylistPromptVersion = 'stylist-v4';
 
 /** Una prenda tal como se la enseña al modelo: compacta, en español y sin UUID. */
 export interface IStylistPromptGarment {
@@ -74,9 +70,9 @@ export const stylistInstructions = [
   '2. La base es parte de arriba + parte de abajo + calzado, o una prenda entera + calzado. No mezcles una prenda entera con una parte de arriba o de abajo.',
   '    Cada prenda ocupa el sitio que dice su línea: una camisa listada como "Capa media" va encima de una parte de arriba, nunca en su lugar.',
   '3. COMPOSICIÓN ya decidió si hace falta capa. Cuando diga que el look la lleva, ninguno sale sin ella.',
-  '4. Con una capa basta. Si la combinación de la que partes trae dos, deja la que mejor encaje. Conserva la segunda sólo si hace algo que la primera no, y como mucho en un look de la tanda.',
+  '4. Con una capa basta: una camisa listada como "Capa media" ya hace de chaqueta. Lleva dos sólo si COMPOSICIÓN dice que caben, y con las prendas que nombra. Un look con una capa de más se descarta y el usuario lo pierde.',
   '5. Los accesorios rematan un look: añade los que haya y encajen con el estilo y el clima. Una bufanda a 28 °C sobra.',
-  `6. Como máximo una prenda por parte del cuerpo, ${maxLayersPerOutfit} capas y ${maxAccessoriesPerOutfit} accesorios, sin repetir prenda dentro del look.`,
+  `6. Como máximo una prenda por parte del cuerpo y ${maxAccessoriesPerOutfit} accesorios, sin repetir prenda dentro del look.`,
   '',
   'QUÉ LOOKS ELEGIR',
   '7. En COMBINACIONES VALIDADAS la primera es la mejor y las demás están elegidas para variar. Parte de ellas. Puedes componer otro conjunto si queda mejor y cumple las reglas 2 a 6.',

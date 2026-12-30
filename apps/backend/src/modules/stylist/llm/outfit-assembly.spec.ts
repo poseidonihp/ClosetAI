@@ -3,9 +3,12 @@ import type { Garment } from '@closetai/shared-types';
 import {
   basicCloset,
   dressCloset,
+  makeDenimJacket,
   makeGarment,
   makeInput,
+  makeOvershirt,
   makeRequest,
+  makeSweater,
 } from '../engine/engine.fixtures';
 import type { IEngineInput } from '../engine/engine.types';
 import { assembleOutfits, type IAssemblyContext } from './outfit-assembly';
@@ -165,6 +168,24 @@ describe('assembleOutfits — un look tiene que ser un look', () => {
     const result = assembleOutfits(makeDraft([look]), context);
 
     expect(result.discarded[0]).toContain('más de una prenda');
+  });
+
+  it.each([
+    { name: 'dos capas con fresco', midLayer: makeSweater(), temperatureC: 13, accepted: 0 },
+    { name: 'sobrecamisa y chaqueta', midLayer: makeOvershirt(), temperatureC: 10, accepted: 0 },
+    { name: 'suéter y chaqueta con frío', midLayer: makeSweater(), temperatureC: 10, accepted: 1 },
+  ])('$name: acepta $accepted', ({ midLayer, temperatureC, accepted }) => {
+    const jacket = makeDenimJacket();
+    const context = makeContext([...basicCloset(), midLayer, jacket], {
+      request: makeRequest({ temperatureC }),
+    });
+    const garmentIdList = [whiteTeeId, jeanId, sneakersId, midLayer.id, jacket.id];
+    const look = makeLook(garmentIdList.map(garmentId => shortIdOf(context, garmentId)));
+
+    const result = assembleOutfits(makeDraft([look]), context);
+
+    expect(result.accepted).toHaveLength(accepted);
+    expect(result.discarded.join(' ').includes('con una bastaba')).toBe(accepted === 0);
   });
 
   it('acepta una prenda entera con calzado y rechaza mezclarla con separables', () => {

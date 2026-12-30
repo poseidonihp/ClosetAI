@@ -37,7 +37,7 @@ import {
 } from './llm/outfit-assembly';
 import { buildStylistInput, type IStylistInputResult } from './llm/stylist-input';
 import { StylistLlmService, type IStylistResult } from './llm/stylist-llm.service';
-import { stylistPromptVersion } from './llm/stylist.prompt.v3';
+import { stylistPromptVersion } from './llm/stylist.prompt.v4';
 import { toRenderDto } from './render/render-dto';
 import { StylistService } from './stylist.service';
 
